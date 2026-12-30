@@ -10,7 +10,6 @@ from google import genai
 # ==========================================
 # 【設定エリア】ここを書き換えてチューニングします
 # ==========================================
-# GitHub ActionsのSecrets（GEMINI_API_KEY）から安全に自動取得します
 API_KEY = os.environ.get("GEMINI_API_KEY")
 
 MAX_BUDGET = 150000             # 100株あたりの上限予算（円）
@@ -23,6 +22,11 @@ MAX_CHG_PCT = 10.0              # 上がりすぎ除外ライン（前日比 +10
 TAKE_PROFIT_PCT = 0.05          # 利確ライン（+5.0%）
 STOP_LOSS_PCT = 0.03            # 損切りライン（-3.0%）
 TOP_N = 5                       # ピックアップする最大銘柄数
+
+# GitHubリポジトリ情報（再出力ボタン用）
+GH_OWNER = "nnishioka25-hub"
+GH_REPO = "ai-stock-signal"
+GH_WORKFLOW = "main.yml"
 # ==========================================
 
 client = genai.Client(api_key=API_KEY)
@@ -158,12 +162,20 @@ def build_html(results):
     sl_label = f"-{STOP_LOSS_PCT * 100:.1f}%"
     budget_man = int(MAX_BUDGET / 10000)
 
-    body = f"<h1>AI東証全銘柄 自動発掘シグナル（予算{budget_man}万円以下）</h1><p>最終更新: {now} (JST) ｜ 利確: {tp_label} / 損切り: {sl_label}</p><hr>"
+    body = (
+        f"<h1>AI東証全銘柄 自動発掘シグナル（予算{budget_man}万円以下）</h1>"
+        f"<p>最終更新: <strong>{now} (JST)</strong> ｜ 利確: {tp_label} / 損切り: {sl_label}</p>"
+        f"<div style='margin: 12px 0; padding: 12px; background: #fff; border-radius: 10px; border: 1px solid #ddd;'>"
+        f"<button id='rerun-btn' onclick='triggerScreening()' style='width: 100%; padding: 12px; font-size: 16px; font-weight: bold; color: #fff; background: #2b2d42; border: none; border-radius: 8px; cursor: pointer;'>🔄 今すぐ最新データに更新（再出力）</button>"
+        f"<div id='status-msg' style='margin-top: 8px; font-size: 13px; color: #555; text-align: center;'></div>"
+        f"<div style='text-align: right; margin-top: 4px;'><a href='#' onclick='resetToken(); return false;' style='font-size: 11px; color: #888;'>トークン再設定</a></div>"
+        f"</div><hr>"
+    )
     scripts = ""
     dash_array = json.dumps([5, 5])
 
     if not results:
-        body += f"<p>現在、条件を満たす銘柄はありません。</p>"
+        body += "<p>現在、条件を満たす銘柄はありません。</p>"
     else:
         for idx, r in enumerate(results):
             chart_id = f"chart_{idx}"
@@ -187,19 +199,15 @@ def build_html(results):
                 f"] }}, options: {{ responsive: true, maintainAspectRatio: false, plugins: {{ legend: {{ position: 'top', labels: {{ boxWidth: 12, font: {{ size: 11 }} }} }} }} }} }});\n"
             )
 
-    chart_cdn = "https://cdn." + "jsdelivr.net/npm/chart.js"
-    html = (
-        "<!DOCTYPE html><html lang='ja'><head><meta charset='UTF-8'>"
-        "<meta name='viewport' content='width=device-width, initial-scale=1.0'>"
-        "<title>AI東証全銘柄スクリーニング（チャート付）</title>"
-        f"<script src='{chart_cdn}'></script></head>"
-        f"<body style='font-family:sans-serif; background:#f4f6f9; padding:16px; max-width:800px; margin:auto;'>{body}"
-        f"<script>{scripts}</script></body></html>"
-    )
-    with open("index.html", "w", encoding="utf-8") as f:
-        f.write(html)
-
-if __name__ == "__main__":
-    data = screen_and_analyze()
-    build_html(data)
-    print("完了: チャート付き index.html を生成しました。")
+    api_host = "api.github." + "com"
+    api_base = f"https://{api_host}/repos/{GH_OWNER}/{GH_REPO}/actions/workflows/{GH_WORKFLOW}"
+    action_js = (
+        "function resetToken() { localStorage.removeItem('gh_pat'); alert('トークンを消去しました。'); }\n"
+        "async function triggerScreening() {\n"
+        "  const btn = document.getElementById('rerun-btn');\n"
+        "  const msg = document.getElementById('status-msg');\n"
+        "  let token = localStorage.getItem('gh_pat');\n"
+        "  if (!token) {\n"
+        "    token = prompt('初回設定：GitHub専用トークン（Fine-grained PAT）を入力してください：');\n"
+        "    if (!token) return;\n"
+        "    localStorage.setItem('gh_pat', token.trim());\n"
