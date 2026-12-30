@@ -1,0 +1,40 @@
+name: Daily Stock Screening
+
+on:
+  schedule:
+    # 日本時間の平日 朝8:15 に自動実行（UTC時間の 23:15）
+    - cron: '15 23 * * 0-4'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install libraries
+        run: |
+          pip install yfinance google-genai pandas openpyxl requests
+
+      - name: Run script
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python generate_dashboard.py
+
+      - name: Commit index.html
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@https://github.com"
+          git add index.html tse_stocks.csv
+          git commit -m "Update daily stock signals" || exit 0
+          git push
