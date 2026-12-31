@@ -22,7 +22,7 @@ def test_score_history_returns_features_for_eligible_stock():
     assert len(result["chart"]["close"]) == 60
 
 
-def test_liquid_with_weak_short_term_momentum_stays_in_50_stock_review_pool():
+def test_liquid_with_weak_short_term_momentum_stays_in_30_stock_review_pool():
     # Momentum and volume conditions affect ranking rather than hard eligibility.
     dates = pd.bdate_range("2026-09-01", periods=70)
     closes = [1000 + i for i in range(69)] + [1050.0]  # last day below recent average
@@ -41,7 +41,7 @@ def test_liquid_with_weak_short_term_momentum_stays_in_50_stock_review_pool():
     assert result["price"] < result["ma5"]
 
 
-def test_screener_returns_top_50_from_wider_eligible_pool():
+def test_screener_returns_top_30_from_wider_eligible_pool():
     from stock_signal.screener import screen_stocks
 
     dates = pd.bdate_range("2026-09-01", periods=70)
@@ -63,6 +63,6 @@ def test_screener_returns_top_50_from_wider_eligible_pool():
 
     candidates, valid_histories = screen_stocks(universe, histories, None)
     assert valid_histories == 55
-    assert len(candidates) == 50
-    assert len({item["ticker"] for item in candidates}) == 50
+    assert len(candidates) == 30
+    assert len({item["ticker"] for item in candidates}) == 30
     assert candidates[0]["quant_score"] >= candidates[-1]["quant_score"]

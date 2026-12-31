@@ -264,34 +264,50 @@ def _backtest_html(backtest: dict[str, Any]) -> str:
 
 
 def trade_journal_html() -> str:
-    """Client-side trade journal; data stays in this browser until exported."""
+    """Client-side trade journal and Rakuten domestic-stock CSV importer."""
     return """
 <section class="block" id="tradeJournal">
   <h2>トレード記録・フィードバック</h2>
-  <p class="muted">実際の売買結果を記録し、AIシグナルと照合するための記録欄です。証券口座には接続しません。記録はこのブラウザ内に保存されます。別端末・別ブラウザには自動同期されないため、定期的にJSONを書き出して保管してください。</p>
-  <input type="hidden" id="journalId" value="">\n  <div class="journal-grid">
-    <label>銘柄コード<input id="journalCode" maxlength="12" placeholder="例：7203"></label>
-    <label>銘柄名<input id="journalName" maxlength="80" placeholder="例：トヨタ自動車"></label>
-    <label>記録区分<select id="journalStatus"><option value="保有中">購入・保有中</option><option value="決済済み">売却・決済済み</option><option value="見送り">見送り</option><option value="未約定">未約定</option></select></label>
-    <label>購入日<input id="journalEntryDate" type="date"></label>
-    <label>購入約定価格（円）<input id="journalEntryPrice" type="number" min="0" step="0.1" placeholder="例：2850"></label>
-    <label>株数<input id="journalShares" type="number" min="1" step="1" value="100"></label>
-    <label>売却日<input id="journalExitDate" type="date"></label>
-    <label>売却約定価格（円）<input id="journalExitPrice" type="number" min="0" step="0.1" placeholder="決済時に入力"></label>
-    <label>売買手数料等（合計・円）<input id="journalFees" type="number" min="0" step="1" value="0"></label>
-    <label>結果・理由<select id="journalReason"><option>AI候補を購入</option><option>利益確定</option><option>損切り</option><option>期限到来</option><option>価格条件不一致</option><option>時間がなく見送り</option><option>注文未約定</option><option>その他</option></select></label>
+  <p class="muted">楽天証券の国内株式・現物取引履歴CSVを読み込み、このブラウザ内に保存します。CSVファイル自体は送信・保存しません。読み込み後、件数と内容を確認できれば元CSVは削除できます。別端末・別ブラウザには自動同期されないため、定期的にJSONバックアップを保存してください。</p>
+  <div class="journal-import-panel">
+    <strong>楽天証券CSVの取り込み</strong>
+    <p class="muted tiny">楽天証券の「取引履歴（国内株式）」で種別を「現物」にし、可能なら期間を「すべて」にしてCSV保存してください。初回は過去の買付履歴も含めると、売却損益をより正確に計算できます。</p>
+    <div class="button-row">
+      <label class="import-btn">楽天証券CSVを読み込む<input id="rakutenCsvImport" type="file" accept=".csv,text/csv" onchange="importRakutenCsv(event)"></label>
+      <span class="muted tiny">対応：国内株式・現物／Shift-JIS・CP932</span>
+    </div>
+    <p class="muted tiny" id="csvImportMessage" role="status" aria-live="polite"></p>
   </div>
-  <label class="journal-wide">メモ<textarea id="journalNote" rows="2" maxlength="1000" placeholder="約定のずれ、判断理由、想定外の出来事など"></textarea></label>
+  <details class="detail-panel">
+    <summary>手動で記録を追加・編集</summary>
+    <input type="hidden" id="journalId" value="">
+    <div class="journal-grid">
+      <label>銘柄コード<input id="journalCode" maxlength="12" placeholder="例：7203"></label>
+      <label>銘柄名<input id="journalName" maxlength="80" placeholder="例：トヨタ自動車"></label>
+      <label>記録区分<select id="journalStatus"><option value="保有中">購入・保有中</option><option value="決済済み">売却・決済済み</option><option value="見送り">見送り</option><option value="未約定">未約定</option></select></label>
+      <label>購入日<input id="journalEntryDate" type="date"></label>
+      <label>購入約定価格（円）<input id="journalEntryPrice" type="number" min="0" step="0.1" placeholder="例：2850"></label>
+      <label>株数<input id="journalShares" type="number" min="1" step="1" value="100"></label>
+      <label>売却日<input id="journalExitDate" type="date"></label>
+      <label>売却約定価格（円）<input id="journalExitPrice" type="number" min="0" step="0.1" placeholder="決済時に入力"></label>
+      <label>売買手数料等（合計・円）<input id="journalFees" type="number" min="0" step="1" value="0"></label>
+      <label>結果・理由<select id="journalReason"><option>AI候補を購入</option><option>利益確定</option><option>損切り</option><option>期限到来</option><option>価格条件不一致</option><option>時間がなく見送り</option><option>注文未約定</option><option>その他</option></select></label>
+    </div>
+    <label class="journal-wide">メモ<textarea id="journalNote" rows="2" maxlength="1000" placeholder="約定のずれ、判断理由、想定外の出来事など"></textarea></label>
+    <div class="button-row">
+      <button class="primary-btn" id="journalSave" type="button" onclick="saveJournalRecord()">記録を保存</button>
+      <button type="button" onclick="resetJournalForm()">入力をクリア</button>
+    </div>
+    <p class="muted tiny" id="journalMessage" role="status" aria-live="polite"></p>
+  </details>
   <div class="button-row">
-    <button class="primary-btn" id="journalSave" type="button" onclick="saveJournalRecord()">記録を保存</button>
-    <button type="button" onclick="resetJournalForm()">入力をクリア</button>
-    <button type="button" onclick="exportJournal()">記録をJSON保存</button>
-    <label class="import-btn">JSONを読み込む<input id="journalImport" type="file" accept="application/json,.json" onchange="importJournal(event)"></label>
+    <button type="button" onclick="exportJournal()">取引記録をJSONバックアップ</button>
+    <label class="import-btn">JSONバックアップを復元<input id="journalImport" type="file" accept="application/json,.json" onchange="importJournal(event)"></label>
   </div>
-  <p class="muted tiny" id="journalMessage" role="status" aria-live="polite"></p>
   <div class="journal-stats" id="journalStats"></div>
-  <div class="table-wrap"><table id="journalTable"><thead><tr><th>銘柄</th><th>区分</th><th>購入</th><th>売却</th><th>株数</th><th>概算実現損益</th><th>理由</th><th>操作</th></tr></thead><tbody><tr><td colspan="8">記録はまだありません。</td></tr></tbody></table></div>
-  <p class="muted tiny">損益は（売却価格－購入価格）×株数－入力した手数料等で計算します。税金、配当、信用取引金利、その他費用は別途管理してください。記録は端末内のブラウザ保存領域に置かれます。ブラウザデータ消去前にJSONを書き出してください。</p>
+  <div class="table-wrap"><table id="journalTable"><thead><tr><th>銘柄</th><th>取引</th><th>約定日</th><th>約定単価</th><th>数量</th><th>概算実現損益</th><th>区分・理由</th><th>操作</th></tr></thead><tbody><tr><td colspan="8">記録はまだありません。</td></tr></tbody></table></div>
+  <p class="muted tiny">CSVの買付・売付を約定単位で保存します。CSVに含まれる買付履歴をもとに移動平均法で売却損益を概算します。読み込んだ期間より前の買付がある場合、その売却損益は「算出不可」となります。税金・配当・株式分割等を含む正式な税務計算には使用せず、確定申告には楽天証券の正式書類を利用してください。</p>
+  <p class="muted tiny">保存先はこのブラウザのローカルストレージです。ブラウザデータの消去・端末故障に備え、CSVを削除する前にJSONバックアップを作成することを推奨します。</p>
 </section>
 <script>
 const JOURNAL_KEY = "aiStockSignal.tradeJournal.v1";
@@ -299,95 +315,182 @@ function journalLoad() {
   try { const value = JSON.parse(localStorage.getItem(JOURNAL_KEY) || "[]"); return Array.isArray(value) ? value : []; }
   catch (_) { return []; }
 }
+function journalStore(rows) {
+  try { localStorage.setItem(JOURNAL_KEY, JSON.stringify(rows)); return true; }
+  catch (_) { journalSetMessage("保存容量が不足しています。JSONバックアップを作成し、不要な記録を整理してください。"); return false; }
+}
 function journalText(id) { return document.getElementById(id).value.trim(); }
-function journalSetMessage(message) { document.getElementById("journalMessage").textContent = message; }
+function journalSetMessage(message) { const el=document.getElementById("journalMessage"); if(el) el.textContent=message; }
+function csvSetMessage(message) { document.getElementById("csvImportMessage").textContent=message; }
 function journalProfit(item) {
   const entry = Number(item.entryPrice), exit = Number(item.exitPrice), shares = Number(item.shares), fees = Number(item.fees || 0);
   if (item.status !== "決済済み" || !(entry > 0) || !(exit > 0) || !(shares > 0)) return null;
   return (exit - entry) * shares - fees;
 }
+function yenText(value) { return value == null || !Number.isFinite(Number(value)) ? "—" : Math.round(Number(value)).toLocaleString("ja-JP")+"円"; }
 function renderJournal() {
-  const rows = journalLoad();
-  const tbody = document.querySelector("#journalTable tbody");
+  const rows = journalLoad(), tbody = document.querySelector("#journalTable tbody");
   tbody.replaceChildren();
-  let closed = 0, wins = 0, realized = 0;
+  let closed=0,wins=0,manualProfit=0,csvCount=0,csvProfit=0,csvProfitCount=0,buyQty=0,sellQty=0;
   rows.forEach(item => {
-    const tr = document.createElement("tr");
-    const profit = journalProfit(item);
-    if (profit !== null) { closed++; realized += profit; if (profit > 0) wins++; }
-    const values = [item.code + " " + item.name, item.status, item.entryPrice ? Number(item.entryPrice).toLocaleString("ja-JP") + "円" : "—", item.exitPrice ? Number(item.exitPrice).toLocaleString("ja-JP") + "円" : "—", item.shares || "—", profit === null ? "—" : Math.round(profit).toLocaleString("ja-JP") + "円", item.reason || "—"];
-    values.forEach(value => { const td = document.createElement("td"); td.textContent = value; tr.appendChild(td); });
-    const actions = document.createElement("td");
-    const edit = document.createElement("button"); edit.type = "button"; edit.textContent = "編集"; edit.addEventListener("click", () => editJournalRecord(item.id));
-    const del = document.createElement("button"); del.type = "button"; del.textContent = "削除"; del.addEventListener("click", () => deleteJournalRecord(item.id));
-    actions.append(edit, del); tr.appendChild(actions); tbody.appendChild(tr);
+    const tr=document.createElement("tr"), isCsv=item.source==="rakuten_csv";
+    let values;
+    if(isCsv) {
+      csvCount++;
+      if(item.side==="買付") buyQty+=Number(item.shares||0);
+      if(item.side==="売付") sellQty+=Number(item.shares||0);
+      if(item.realizedPL!=null) { csvProfit+=Number(item.realizedPL); csvProfitCount++; }
+      values=[item.code+" "+item.name,item.side,item.tradeDate||"—",yenText(item.price),Number(item.shares||0).toLocaleString("ja-JP")+"株",item.realizedPL==null?(item.side==="売付"?"算出不可":"—"):yenText(item.realizedPL),"楽天証券CSV","CSV"];
+    } else {
+      const profit=journalProfit(item);
+      if(profit!==null){closed++;manualProfit+=profit;if(profit>0)wins++;}
+      values=[item.code+" "+item.name,item.status,item.entryDate||"—",yenText(item.entryPrice),item.shares||"—",profit===null?"—":yenText(profit),item.reason||"—",""];
+    }
+    values.forEach(value=>{const td=document.createElement("td");td.textContent=value;tr.appendChild(td);});
+    const actions=tr.lastChild;
+    if(!isCsv){
+      const edit=document.createElement("button");edit.type="button";edit.textContent="編集";edit.addEventListener("click",()=>editJournalRecord(item.id));
+      const del=document.createElement("button");del.type="button";del.textContent="削除";del.addEventListener("click",()=>deleteJournalRecord(item.id));
+      actions.append(edit,del);
+    } else {
+      const del=document.createElement("button");del.type="button";del.textContent="削除";del.addEventListener("click",()=>deleteJournalRecord(item.id));actions.append(del);
+    }
+    tbody.appendChild(tr);
   });
-  if (!rows.length) { const tr = document.createElement("tr"); const td = document.createElement("td"); td.colSpan = 8; td.textContent = "記録はまだありません。"; tr.appendChild(td); tbody.appendChild(tr); }
-  const stats = document.getElementById("journalStats"); stats.replaceChildren();
-  [["記録件数", rows.length + "件"], ["決済件数", closed + "件"], ["勝率", closed ? (wins / closed * 100).toFixed(1) + "%" : "—"], ["決済損益合計", Math.round(realized).toLocaleString("ja-JP") + "円"]].forEach(pair => {
-    const box = document.createElement("div"); box.className = "stat";
-    const label = document.createElement("label"); label.textContent = pair[0];
-    const strong = document.createElement("strong"); strong.textContent = pair[1];
-    box.append(label, strong); stats.appendChild(box);
+  if(!rows.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=8;td.textContent="記録はまだありません。";tr.appendChild(td);tbody.appendChild(tr);}
+  const stats=document.getElementById("journalStats");stats.replaceChildren();
+  [["記録件数",rows.length+"件"],["CSV取込",csvCount+"件"],["CSV買付／売付",buyQty.toLocaleString("ja-JP")+"株／"+sellQty.toLocaleString("ja-JP")+"株"],["CSV概算実現損益",csvProfitCount?yenText(csvProfit):"算出データなし"],["手動決済件数",closed+"件"],["手動勝率",closed?(wins/closed*100).toFixed(1)+"%":"—"],["手動決済損益",yenText(manualProfit)]].forEach(pair=>{
+    const box=document.createElement("div");box.className="stat";const label=document.createElement("label");label.textContent=pair[0];const strong=document.createElement("strong");strong.textContent=pair[1];box.append(label,strong);stats.appendChild(box);
   });
 }
 function saveJournalRecord() {
-  const code = journalText("journalCode");
-  const status = journalText("journalStatus");
-  const entryPrice = journalText("journalEntryPrice"), exitPrice = journalText("journalExitPrice");
-  const shares = journalText("journalShares");
-  if (!code) { journalSetMessage("銘柄コードを入力してください。"); return; }
-  if (["保有中", "決済済み"].includes(status) && (!(Number(entryPrice) > 0) || !(Number(shares) > 0))) { journalSetMessage("購入価格と株数を正しく入力してください。"); return; }
-  if (status === "決済済み" && (!(Number(exitPrice) > 0) || !journalText("journalExitDate"))) { journalSetMessage("決済済みの場合は売却日と売却価格を入力してください。"); return; }
-  const id = journalText("journalId") || (Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
-  const record = {id, code, name: journalText("journalName"), status, entryDate: journalText("journalEntryDate"), entryPrice, shares, exitDate: journalText("journalExitDate"), exitPrice, fees: journalText("journalFees") || "0", reason: journalText("journalReason"), note: journalText("journalNote"), updatedAt: new Date().toISOString()};
-  const rows = journalLoad(), index = rows.findIndex(x => x.id === id);
-  if (index >= 0) rows[index] = record; else rows.unshift(record);
-  localStorage.setItem(JOURNAL_KEY, JSON.stringify(rows));
-  resetJournalForm(); renderJournal(); journalSetMessage("記録をこのブラウザに保存しました。");
+  const code=journalText("journalCode"),status=journalText("journalStatus"),entryPrice=journalText("journalEntryPrice"),exitPrice=journalText("journalExitPrice"),shares=journalText("journalShares");
+  if(!code){journalSetMessage("銘柄コードを入力してください。");return;}
+  if(["保有中","決済済み"].includes(status)&&(!(Number(entryPrice)>0)||!(Number(shares)>0))){journalSetMessage("購入価格と株数を正しく入力してください。");return;}
+  if(status==="決済済み"&&(!(Number(exitPrice)>0)||!journalText("journalExitDate"))){journalSetMessage("決済済みの場合は売却日と売却価格を入力してください。");return;}
+  const id=journalText("journalId")||(Date.now().toString(36)+Math.random().toString(36).slice(2,8));
+  const record={id,code,name:journalText("journalName"),status,entryDate:journalText("journalEntryDate"),entryPrice,shares,exitDate:journalText("journalExitDate"),exitPrice,fees:journalText("journalFees")||"0",reason:journalText("journalReason"),note:journalText("journalNote"),updatedAt:new Date().toISOString()};
+  const rows=journalLoad(),index=rows.findIndex(x=>x.id===id);if(index>=0)rows[index]=record;else rows.unshift(record);
+  if(!journalStore(rows))return;resetJournalForm();renderJournal();journalSetMessage("記録をこのブラウザに保存しました。");
 }
 function editJournalRecord(id) {
-  const item = journalLoad().find(x => x.id === id); if (!item) return;
-  document.getElementById("journalId").value = item.id;
-  [["journalCode","code"],["journalName","name"],["journalStatus","status"],["journalEntryDate","entryDate"],["journalEntryPrice","entryPrice"],["journalShares","shares"],["journalExitDate","exitDate"],["journalExitPrice","exitPrice"],["journalFees","fees"],["journalReason","reason"],["journalNote","note"]].forEach(pair => document.getElementById(pair[0]).value = item[pair[1]] || "");
-  document.getElementById("journalSave").textContent = "変更を保存";
-  document.getElementById("tradeJournal").scrollIntoView({behavior:"smooth"});
+  const item=journalLoad().find(x=>x.id===id);if(!item)return;
+  document.getElementById("journalId").value=item.id;
+  [["journalCode","code"],["journalName","name"],["journalStatus","status"],["journalEntryDate","entryDate"],["journalEntryPrice","entryPrice"],["journalShares","shares"],["journalExitDate","exitDate"],["journalExitPrice","exitPrice"],["journalFees","fees"],["journalReason","reason"],["journalNote","note"]].forEach(pair=>document.getElementById(pair[0]).value=item[pair[1]]||"");
+  document.getElementById("journalSave").textContent="変更を保存";document.getElementById("tradeJournal").scrollIntoView({behavior:"smooth"});
 }
 function resetJournalForm() {
-  ["journalId","journalCode","journalName","journalEntryDate","journalEntryPrice","journalExitDate","journalExitPrice","journalNote"].forEach(id => document.getElementById(id).value = "");
-  document.getElementById("journalStatus").value = "保有中";
-  document.getElementById("journalShares").value = "100";
-  document.getElementById("journalFees").value = "0";
-  document.getElementById("journalReason").value = "AI候補を購入";
-  document.getElementById("journalSave").textContent = "記録を保存";
+  ["journalId","journalCode","journalName","journalEntryDate","journalEntryPrice","journalExitDate","journalExitPrice","journalNote"].forEach(id=>document.getElementById(id).value="");
+  document.getElementById("journalStatus").value="保有中";document.getElementById("journalShares").value="100";document.getElementById("journalFees").value="0";document.getElementById("journalReason").value="AI候補を購入";document.getElementById("journalSave").textContent="記録を保存";
 }
 function deleteJournalRecord(id) {
-  if (!confirm("この記録を削除しますか？")) return;
-  localStorage.setItem(JOURNAL_KEY, JSON.stringify(journalLoad().filter(x => x.id !== id)));
-  renderJournal(); journalSetMessage("記録を削除しました。");
+  if(!confirm("この取引記録を削除しますか？"))return;
+  if(!journalStore(journalLoad().filter(x=>x.id!==id)))return;
+  renderJournal();journalSetMessage("記録を削除しました。");
 }
 function exportJournal() {
-  const blob = new Blob([JSON.stringify({format:"AI Stock Signal trade journal",version:1,records:journalLoad()}, null, 2)], {type:"application/json"});
-  const url = URL.createObjectURL(blob), link = document.createElement("a");
-  link.href = url; link.download = "ai-stock-signal-trades.json"; link.click(); URL.revokeObjectURL(url);
+  const blob=new Blob([JSON.stringify({format:"AI Stock Signal trade journal",version:2,records:journalLoad()},null,2)],{type:"application/json"});
+  const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="ai-stock-signal-trades.json";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function importJournal(event) {
-  const file = event.target.files && event.target.files[0]; if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    try {
-      const parsed = JSON.parse(reader.result), incoming = Array.isArray(parsed) ? parsed : parsed.records;
-      if (!Array.isArray(incoming) || incoming.some(x => !x || typeof x !== "object" || !x.code || !x.id)) throw new Error("invalid");
-      const merged = new Map(journalLoad().map(x => [x.id, x]));
-      incoming.forEach(x => merged.set(x.id, x));
-      localStorage.setItem(JOURNAL_KEY, JSON.stringify(Array.from(merged.values())));
-      renderJournal(); journalSetMessage(incoming.length + "件を読み込みました。");
-    } catch (_) { journalSetMessage("JSONを読み込めません。AI Stock Signalの書き出しファイルを選択してください。"); }
-    event.target.value = "";
-  };
-  reader.readAsText(file);
+  const file=event.target.files&&event.target.files[0];if(!file)return;
+  const reader=new FileReader();
+  reader.onload=()=>{
+    try{
+      const parsed=JSON.parse(reader.result),incoming=Array.isArray(parsed)?parsed:parsed.records;
+      if(!Array.isArray(incoming)||incoming.some(x=>!x||typeof x!=="object"||!x.code||!x.id))throw new Error("invalid");
+      const merged=new Map(journalLoad().map(x=>[x.id,x]));incoming.forEach(x=>merged.set(x.id,x));
+      if(!journalStore(Array.from(merged.values())))return;renderJournal();journalSetMessage(incoming.length+"件を読み込みました。");
+    }catch(_){journalSetMessage("JSONを読み込めません。AI Stock Signalのバックアップファイルを選択してください。");}
+    event.target.value="";
+  };reader.readAsText(file);
 }
-document.addEventListener("DOMContentLoaded", renderJournal);
+function parseCsv(text) {
+  const rows=[];let row=[],field="",quoted=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i],next=text[i+1];
+    if(quoted){if(c==='"'&&next==='"'){field+='"';i++;}else if(c==='"')quoted=false;else field+=c;}
+    else if(c==='"')quoted=true;
+    else if(c===","){row.push(field);field="";}
+    else if(c==="\n"){row.push(field);rows.push(row);row=[];field="";}
+    else if(c!=="\r")field+=c;
+  }
+  if(field.length||row.length){row.push(field);rows.push(row);}
+  return rows.filter(r=>r.some(v=>String(v).trim()!==""));
+}
+function csvNumber(value) {
+  const cleaned=String(value||"").replace(/[,\s円]/g,"").replace(/[△▲]/g,"-");
+  if(!cleaned||cleaned==="-"||cleaned==="—")return 0;
+  const n=Number(cleaned);return Number.isFinite(n)?n:NaN;
+}
+function csvDate(value) {
+  const s=String(value||"").trim().replace(/[年月]/g,"/").replace("日","");
+  const m=s.match(/(\d{4})[\/.-](\d{1,2})[\/.-](\d{1,2})/);
+  return m?m[1]+"-"+String(m[2]).padStart(2,"0")+"-"+String(m[3]).padStart(2,"0"):"";
+}
+function rakutenCol(headers,candidates) {for(const name of candidates){const i=headers.indexOf(name);if(i>=0)return i;}return -1;}
+function importRakutenCsv(event) {
+  const file=event.target.files&&event.target.files[0];if(!file)return;
+  csvSetMessage("CSVを読み込んでいます…");
+  const reader=new FileReader();
+  reader.onload=()=>{
+    try{
+      const parsed=parseCsv(String(reader.result||"").replace(/^\uFEFF/,""));
+      if(parsed.length<2)throw new Error("CSVに取引明細がありません。");
+      const headers=parsed[0].map(x=>String(x).trim());
+      const cols={
+        date:rakutenCol(headers,["約定日","約定年月日"]),code:rakutenCol(headers,["銘柄コード","コード"]),
+        name:rakutenCol(headers,["銘柄名","銘柄"]),market:rakutenCol(headers,["市場名称","市場"]),
+        account:rakutenCol(headers,["口座区分","口座"]),type:rakutenCol(headers,["取引区分","取引種別","取引"]),
+        side:rakutenCol(headers,["売買区分","売買"]),qty:rakutenCol(headers,["数量［株］","数量[株]","約定数量","数量"]),
+        price:rakutenCol(headers,["単価［円］","単価[円]","約定単価","単価"]),fee:rakutenCol(headers,["手数料［円］","手数料[円]","手数料"]),
+        tax:rakutenCol(headers,["税金等［円］","税金等[円]","税金等"]),expense:rakutenCol(headers,["諸費用［円］","諸費用[円]","諸費用"])
+      };
+      ["date","code","name","type","side","qty","price"].forEach(k=>{if(cols[k]<0)throw new Error("必要な列「"+k+"」が見つかりません。楽天証券の「取引履歴（国内株式）」CSVを選択してください。");});
+      const incoming=[],occurrences=new Map();let skipped=0;
+      parsed.slice(1).forEach((r,rowIndex)=>{
+        const get=k=>cols[k]>=0?String(r[cols[k]]||"").trim():"";
+        const type=get("type"),sideRaw=get("side")||type;
+        if(!type.includes("現物")||(!sideRaw.includes("買")&&!sideRaw.includes("売"))){skipped++;return;}
+        const side=sideRaw.includes("買")?"買付":"売付",qty=csvNumber(get("qty")),price=csvNumber(get("price"));
+        const code=get("code").replace(/\D/g,"");
+        if(!code||!(qty>0)||!(price>0)){skipped++;return;}
+        const tradeDate=csvDate(get("date"));if(!tradeDate){skipped++;return;}
+        const fee=csvNumber(get("fee")),tax=csvNumber(get("tax")),expense=csvNumber(get("expense"));
+        if([fee,tax,expense].some(x=>!Number.isFinite(x)))throw new Error("手数料・税金・諸費用の数値を読み取れません。");
+        const fingerprint=[tradeDate,code,get("name"),get("market"),get("account"),type,sideRaw,qty,price,fee,tax,expense].join("|");
+        const occurrence=occurrences.get(fingerprint)||0;occurrences.set(fingerprint,occurrence+1);
+        const importKey=fingerprint+"|"+occurrence;
+        incoming.push({id:"rakuten:"+encodeURIComponent(importKey),importKey,source:"rakuten_csv",rowOrder:rowIndex,code,name:get("name"),market:get("market"),account:get("account"),tradeType:type,side,tradeDate,shares:qty,price,fee,tax,expense,realizedPL:null});
+      });
+      if(!incoming.length)throw new Error("現物の買付・売付明細が見つかりません。CSVの種別と列名を確認してください。");
+      const existing=journalLoad(),existingCsvCount=existing.filter(x=>x.source==="rakuten_csv").length;
+      const merged=new Map(existing.map(x=>[x.id,x]));incoming.forEach(x=>{if(!merged.has(x.id))merged.set(x.id,x);});
+      const all=Array.from(merged.values()),csvRows=all.filter(x=>x.source==="rakuten_csv").sort((a,b)=>(a.tradeDate||"").localeCompare(b.tradeDate||"")||Number(a.rowOrder||0)-Number(b.rowOrder||0));
+      const positions=new Map();
+      csvRows.forEach(item=>{
+        const key=(item.account||"")+"|"+item.code;let p=positions.get(key)||{qty:0,cost:0};
+        const gross=Number(item.price)*Number(item.shares),costs=Number(item.fee||0)+Number(item.tax||0)+Number(item.expense||0);
+        if(item.side==="買付"){p.cost+=gross+costs;p.qty+=Number(item.shares);item.realizedPL=null;}
+        else if(item.side==="売付"){
+          if(p.qty+1e-8>=Number(item.shares)&&p.qty>0){
+            const average=p.cost/p.qty;item.realizedPL=gross-costs-average*Number(item.shares);
+            p.cost-=average*Number(item.shares);p.qty-=Number(item.shares);
+          }else item.realizedPL=null;
+        }
+        positions.set(key,p);
+      });
+      if(!journalStore(all))return;
+      renderJournal();
+      const after=all.filter(x=>x.source==="rakuten_csv").length,newCount=after-existingCsvCount;
+      csvSetMessage("読み込み完了：CSV内 "+incoming.length+"件（現物明細）。新規追加 "+newCount+"件、既存と重複 "+(incoming.length-newCount)+"件。対象外 "+skipped+"行。取込済み明細は合計 "+after+"件です。");
+    }catch(error){csvSetMessage("取り込みできませんでした："+(error&&error.message?error.message:"CSV形式を確認してください"));}
+    event.target.value="";
+  };
+  reader.onerror=()=>csvSetMessage("ファイルを読み込めませんでした。");
+  reader.readAsText(file,"Shift_JIS");
+}
+document.addEventListener("DOMContentLoaded",renderJournal);
 </script>
 """
 
@@ -395,15 +498,17 @@ document.addEventListener("DOMContentLoaded", renderJournal);
 def build_html(report: dict[str, Any]) -> str:
     generated = report.get("generated_at_jst") or datetime.now(JST).strftime("%Y-%m-%d %H:%M:%S")
     summary = report.get("summary", {})
+    target_count = int(summary.get("target_count", 30))
+    requested_evaluations = target_count * 2
     candidates = report.get("candidates", [])
     top_picks = report.get("top_picks", [])
     complete = bool(report.get("complete"))
-    status_label = "100件評価・合議完了" if complete else "分析未完了"
+    status_label = f"{requested_evaluations}件評価・合議完了" if complete else "分析未完了"
     status_class = "success" if complete else "warning"
 
     top_html = "".join(stock_card(stock, index) for index, stock in enumerate(top_picks, 1))
     if not top_html:
-        top_html = "<div class='empty-state'><h3>現在、完全分析済みのおすすめ候補はありません</h3><p>50銘柄×2モデルの100件評価が完了し、両モデルが候補と判断した銘柄のみを表示します。</p></div>"
+        top_html = f"<div class='empty-state'><h3>現在、完全分析済みのおすすめ候補はありません</h3><p>{target_count}銘柄×2モデルの{requested_evaluations}件評価が完了し、両モデルが候補と判断した銘柄のみを表示します。</p></div>"
 
     table_rows = []
     for stock in candidates:
@@ -440,26 +545,26 @@ header{{background:linear-gradient(120deg,#13233a,#244e78);color:#fff;padding:30
 .stock-card{{background:#fff;border:1px solid var(--line);border-radius:14px;padding:17px;margin:0 0 14px}}.stock-top{{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}}.rank-label{{color:var(--blue);font-size:11px;font-weight:800;letter-spacing:.12em}}.score-block{{min-width:88px;text-align:center;background:#f1f6fb;border-radius:12px;padding:8px}}.score-block strong{{display:block;font-size:27px}}.score-block small{{font-size:12px}}.score-block span{{display:block;font-size:11px;margin-top:4px}}
 .metrics-grid,.levels-grid{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:14px 0}}.metrics-grid>div,.levels-grid>div{{background:#f7f9fc;padding:10px;border-radius:9px}}.metrics-grid strong,.levels-grid strong{{display:block;margin-top:4px;font-size:16px}}.sparkline{{width:100%;height:130px;background:#fbfcfe;border-radius:8px;margin-top:4px}}.legend{{display:flex;gap:18px;font-size:11px;color:var(--muted)}}.legend span:nth-child(1)::before{{content:'●';color:#dc4557;margin-right:5px}}.legend span:nth-child(2)::before{{content:'●';color:#2f73c8;margin-right:5px}}.legend span:nth-child(3)::before{{content:'●';color:#d58a24;margin-right:5px}}
 .button-row{{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0}}button{{cursor:pointer}}.copy-btn{{border:0;border-radius:8px;padding:9px 13px;background:#245f98;color:white;font-weight:700}}.text-link{{color:var(--blue);font-weight:700}}details.detail-panel{{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}}summary{{cursor:pointer;font-weight:700;color:var(--blue)}}.two-col{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}}.ai-panel{{background:#f8fafd;border:1px solid var(--line);border-radius:10px;padding:13px;min-width:0}}.ai-heading{{display:flex;justify-content:space-between;align-items:center;gap:8px}}.ai-heading h4{{margin:0}}.ai-scores{{display:flex;justify-content:space-between;align-items:baseline;margin:8px 0}}.ai-scores strong{{font-size:24px}}.ai-scores small{{font-size:12px}}ul{{padding-left:20px;margin:5px 0}}li{{margin:3px 0}}.news-list small{{display:block;font-size:11px}}.facts{{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:8px 0}}.facts dt{{color:var(--muted)}}.facts dd{{margin:0;text-align:right;font-weight:650}}
-.table-wrap{{overflow:auto}}table{{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap}}th,td{{padding:10px 9px;border-bottom:1px solid var(--line);text-align:left}}th{{background:#f7f9fc;position:sticky;top:0}}.table-code{{border:0;background:transparent;color:var(--blue);font-weight:800;text-decoration:underline;padding:0}}input[type=search]{{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;margin:0 0 12px}}.empty-state{{border:1px dashed #cbd4e0;border-radius:12px;padding:26px;text-align:center;background:#fafbfd}}.warning-box{{background:#fff8e9;border:1px solid #f0d69a;border-radius:10px;padding:12px}}.footer{{color:var(--muted);font-size:12px;padding:10px 0 25px}}
+.table-wrap{{overflow:auto}}table{{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap}}th,td{{padding:10px 9px;border-bottom:1px solid var(--line);text-align:left}}th{{background:#f7f9fc;position:sticky;top:0}}.table-code{{border:0;background:transparent;color:var(--blue);font-weight:800;text-decoration:underline;padding:0}}input[type=search]{{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;margin:0 0 12px}}.empty-state{{border:1px dashed #cbd4e0;border-radius:12px;padding:26px;text-align:center;background:#fafbfd}}.warning-box{{background:#fff8e9;border:1px solid #f0d69a;border-radius:10px;padding:12px}}.footer{{color:var(--muted);font-size:12px;padding:10px 0 25px}}.quick-nav{{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.96);border-bottom:1px solid var(--line);box-shadow:0 2px 8px rgba(30,50,80,.06);backdrop-filter:blur(8px)}}.quick-nav-inner{{display:flex;gap:8px;overflow-x:auto;padding-top:9px;padding-bottom:9px;white-space:nowrap}}.quick-nav a{{display:inline-block;padding:8px 12px;border:1px solid var(--line);border-radius:999px;background:#f7f9fc;color:var(--blue);font-weight:700;font-size:13px;text-decoration:none}}.quick-nav a:hover{{background:#eaf2fb}}html{{scroll-behavior:smooth;scroll-padding-top:68px}}
 .order-note{{margin:14px 0;padding:15px;border:1px solid #d5e1ee;border-radius:12px;background:#f8fbff}}.order-note-heading{{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}}.order-note-heading h4{{margin:0}}.order-note-grid{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}}.order-note-grid>div{{background:#fff;border:1px solid var(--line);border-radius:9px;padding:10px;min-width:0}}.order-note-grid label{{display:block;font-size:12px;color:var(--muted)}}.order-note-grid strong{{display:block;margin-top:4px;overflow-wrap:anywhere}}.positive{{color:var(--green)}}.negative{{color:var(--red)}}.order-method{{margin-top:14px;padding:12px;background:#fff;border-radius:9px;border-left:4px solid #7896b7}}.order-method p{{font-size:13px}}.copy-order-btn{{margin-top:4px}}.journal-grid{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}}.journal-grid label,.journal-wide{{display:block;font-size:13px;font-weight:650}}.journal-grid input,.journal-grid select,.journal-wide textarea{{display:block;width:100%;margin-top:4px;padding:9px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font:inherit}}.journal-wide textarea{{width:100%}}.journal-stats{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:14px 0}}.primary-btn{{background:#1d5f9d;color:#fff;border:0}}.import-btn{{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:8px;padding:8px 12px;cursor:pointer;background:#fff;font-size:13px}}.import-btn input{{display:none}}@media(max-width:760px){{.journal-grid{{grid-template-columns:repeat(2,minmax(0,1fr))}}.journal-stats{{grid-template-columns:repeat(2,minmax(0,1fr))}}}}@media(max-width:760px){{.stats{{grid-template-columns:repeat(2,1fr)}}.metrics-grid,.levels-grid{{grid-template-columns:repeat(2,1fr)}}.two-col{{grid-template-columns:1fr}}section.block{{padding:14px}}.stock-card{{padding:12px}}header{{padding:22px 0}}}}
 </style></head><body>
 <header><div class="wrap"><h1>AI Stock Signal</h1><p>日本株・短期分析レポート ｜ 想定保有期間 1～5営業日</p></div></header>
-<main class="wrap">
+<nav class="quick-nav" aria-label="ページ内メニュー">\n  <div class="wrap quick-nav-inner">\n    <a href="#top">概要</a><a href="#tradeJournal">トレード記録・成績</a><a href="#rankTable">銘柄ランキング</a><a href="#details">個別分析</a>\n  </div>\n</nav>\n<main class="wrap" id="top">
 <section class="block"><div class="status-line"><span class="pill {status_class}">{status_label}</span><span class="muted">最終生成：{esc(generated)}（日本時間）</span></div>
 <div class="stats">
-<div class="stat"><label>抽出銘柄数</label><strong>{esc(summary.get('candidate_count', 0))}/50</strong></div>
-<div class="stat"><label>Gemini A評価</label><strong>{esc(summary.get('model_a_count', 0))}/50</strong></div>
-<div class="stat"><label>Gemini B評価</label><strong>{esc(summary.get('model_b_count', 0))}/50</strong></div>
-<div class="stat"><label>AI評価合計</label><strong>{esc(summary.get('evaluation_count', 0))}/100</strong></div>
-<div class="stat"><label>合議完了</label><strong>{esc(summary.get('consensus_count', 0))}/50</strong></div>
+<div class="stat"><label>抽出銘柄数</label><strong>{esc(summary.get('candidate_count', 0))}/{target_count}</strong></div>
+<div class="stat"><label>Gemini A評価</label><strong>{esc(summary.get('model_a_count', 0))}/{target_count}</strong></div>
+<div class="stat"><label>Gemini B評価</label><strong>{esc(summary.get('model_b_count', 0))}/{target_count}</strong></div>
+<div class="stat"><label>AI評価合計</label><strong>{esc(summary.get('evaluation_count', 0))}/{requested_evaluations}</strong></div>
+<div class="stat"><label>合議完了</label><strong>{esc(summary.get('consensus_count', 0))}/{target_count}</strong></div>
 </div><p class="muted tiny">株価基準日：{esc(summary.get('price_basis_date', '—'))} / 対象銘柄データ取得数：{esc(summary.get('downloaded_history_count', '—'))}</p>
-{('<div class="warning-box"><strong>未完了：</strong>100件のAI評価、50銘柄の抽出、または合議のいずれかが完了していません。下記は部分結果であり、完全なランキングではありません。</div>') if not complete else ''}</section>
+{('<div class="warning-box"><strong>未完了：</strong>{requested_evaluations}件のAI評価、{target_count}銘柄の抽出、または合議のいずれかが完了していません。下記は部分結果であり、完全なランキングではありません。</div>') if not complete else ''}</section>
+{trade_journal_html()}
 <section class="block"><h2>本日の注目候補 TOP5</h2><p class="muted">両モデルがBUY_CANDIDATEと判定した銘柄のみを表示。売買注文の指示ではありません。</p>{top_html}</section>
-<section class="block"><h2>抽出銘柄の分析ランキング（目標50銘柄）</h2><input type="search" id="stockSearch" placeholder="銘柄コード・銘柄名で検索" oninput="filterRows()"><div class="table-wrap"><table id="rankTable"><thead><tr><th>順位</th><th>コード</th><th>銘柄名</th><th>定量</th><th>AI A</th><th>AI B</th><th>一致度</th><th>総合</th><th>判定</th><th>詳細</th></tr></thead><tbody>{''.join(table_rows)}</tbody></table></div></section>
-<section class="block"><h2>全銘柄の個別分析</h2><p class="muted">抽出した銘柄ごとにチャート、定量指標、ニュース、Gemini A・Bの独立評価を確認できます。</p>{detail_html if detail_html else '<p>分析データはありません。</p>'}</section>
+<section class="block"><h2>抽出銘柄の分析ランキング（目標{target_count}銘柄）</h2><input type="search" id="stockSearch" placeholder="銘柄コード・銘柄名で検索" oninput="filterRows()"><div class="table-wrap"><table id="rankTable"><thead><tr><th>順位</th><th>コード</th><th>銘柄名</th><th>定量</th><th>AI A</th><th>AI B</th><th>一致度</th><th>総合</th><th>判定</th><th>詳細</th></tr></thead><tbody>{''.join(table_rows)}</tbody></table></div></section>
+<section class="block" id="details"><h2>全銘柄の個別分析</h2><p class="muted">抽出した銘柄ごとにチャート、定量指標、ニュース、Gemini A・Bの独立評価を確認できます。</p>{detail_html if detail_html else '<p>分析データはありません。</p>'}</section>
 <section class="block"><h2>過去シグナルの成績検証</h2><p class="muted">シグナル翌営業日の始値でエントリーし、1・3・5営業日後の終値で評価。概算往復コスト控除後の参考値です。将来価格が確定していないシグナルは集計しません。</p>{_backtest_html(report.get('backtest_summary', {}))}</section>
 <section class="block"><h2>エラー・未完了項目</h2><ul>{error_html}</ul></section>
-{trade_journal_html()}
 <section class="block"><h2>利用上の注意</h2><ul>
 <li>掲載価格は取得した日足データの最終終値であり、リアルタイム価格や翌営業日の約定価格ではありません。</li>
 <li>利確・損切りはATR・支持線・抵抗線による参考計算値であり、価格到達を保証しません。</li>

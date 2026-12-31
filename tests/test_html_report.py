@@ -74,8 +74,8 @@ def test_trade_journal_has_manual_entry_and_feedback_without_brokerage_api():
     }
     rendered = build_html(report)
     for phrase in ("トレード記録・フィードバック", "購入約定価格", "売却約定価格",
-                   "見送り", "未約定", "決済損益合計", "JSONを読み込む",
-                   "記録をJSON保存", "楽天証券への自動ログイン"):
+                   "見送り", "未約定", "CSV概算実現損益", "JSONバックアップを復元",
+                   "取引記録をJSONバックアップ", "楽天証券への自動ログイン"):
         assert phrase in rendered
     assert "fetch(" not in rendered
     assert "api.rakuten" not in rendered

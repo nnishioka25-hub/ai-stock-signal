@@ -77,7 +77,7 @@ def run_daily(force: bool = False) -> dict[str, Any] | None:
             "complete": False,
             "models": {"A": settings.model_a, "B": settings.model_b},
             "summary": {
-                "candidate_count": 0, "model_a_count": 0, "model_b_count": 0,
+                "candidate_count": 0, "target_count": settings.target_count, "model_a_count": 0, "model_b_count": 0,
                 "evaluation_count": 0, "consensus_count": 0,
                 "downloaded_history_count": 0, "price_basis_date": "取得失敗",
             },
@@ -112,10 +112,10 @@ def run_daily(force: bool = False) -> dict[str, Any] | None:
     if input_hash_mismatches:
         errors.extend({"role": "入力整合性", "ticker": ticker, "error": "2モデルに渡した入力データのハッシュが一致しません。"} for ticker in input_hash_mismatches)
     complete = (
-        len(candidates) == settings.target_count == 50
-        and len(model_a) == 50
-        and len(model_b) == 50
-        and consensus_count == 50
+        len(candidates) == settings.target_count
+        and len(model_a) == settings.target_count
+        and len(model_b) == settings.target_count
+        and consensus_count == settings.target_count
         and not errors
     )
     if not complete:
@@ -137,6 +137,7 @@ def run_daily(force: bool = False) -> dict[str, Any] | None:
         "models": {"A": settings.model_a, "B": settings.model_b},
         "summary": {
             "candidate_count": len(candidates),
+            "target_count": settings.target_count,
             "model_a_count": len(model_a),
             "model_b_count": len(model_b),
             "evaluation_count": evaluation_count,
