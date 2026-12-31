@@ -448,7 +448,7 @@ function importRakutenCsv(event) {
       };
       ["date","code","name","type","side","qty","price"].forEach(k=>{if(cols[k]<0)throw new Error("必要な列「"+k+"」が見つかりません。楽天証券の「取引履歴（国内株式）」CSVを選択してください。");});
       const incoming=[],occurrences=new Map();let skipped=0;
-      parsed.slice(1).forEach((r)=>{
+      parsed.slice(1).forEach((r,rowIndex)=>{
         const get=k=>cols[k]>=0?String(r[cols[k]]||"").trim():"";
         const type=get("type"),sideRaw=get("side");
         if(!type.includes("現物")||(!sideRaw.includes("買")&&!sideRaw.includes("売"))){skipped++;return;}
@@ -461,11 +461,11 @@ function importRakutenCsv(event) {
         const fingerprint=[tradeDate,code,get("name"),get("market"),get("account"),type,sideRaw,qty,price,fee,tax,expense].join("|");
         const occurrence=occurrences.get(fingerprint)||0;occurrences.set(fingerprint,occurrence+1);
         const importKey=fingerprint+"|"+occurrence;
-        incoming.push({id:"rakuten:"+encodeURIComponent(importKey),importKey,source:"rakuten_csv",code,name:get("name"),market:get("market"),account:get("account"),tradeType:type,side,tradeDate,shares:qty,price,fee,tax,expense,realizedPL:null});
+        incoming.push({id:"rakuten:"+encodeURIComponent(importKey),importKey,source:"rakuten_csv",rowOrder:rowIndex,code,name:get("name"),market:get("market"),account:get("account"),tradeType:type,side,tradeDate,shares:qty,price,fee,tax,expense,realizedPL:null});
       });
       if(!incoming.length)throw new Error("現物の買付・売付明細が見つかりません。CSVの種別と列名を確認してください。");
       const merged=new Map(journalLoad().map(x=>[x.id,x]));incoming.forEach(x=>{if(!merged.has(x.id))merged.set(x.id,x);});
-      const all=Array.from(merged.values()),csvRows=all.filter(x=>x.source==="rakuten_csv").sort((a,b)=>(a.tradeDate||"").localeCompare(b.tradeDate||"")||a.id.localeCompare(b.id));
+      const all=Array.from(merged.values()),csvRows=all.filter(x=>x.source==="rakuten_csv").sort((a,b)=>(a.tradeDate||"").localeCompare(b.tradeDate||"")||Number(a.rowOrder||0)-Number(b.rowOrder||0));
       const positions=new Map();
       csvRows.forEach(item=>{
         const key=(item.account||"")+"|"+item.code;let p=positions.get(key)||{qty:0,cost:0};
@@ -481,9 +481,9 @@ function importRakutenCsv(event) {
       });
       if(!journalStore(all))return;
       renderJournal();
-      const added=incoming.filter(x=>!journalLoad().some(y=>y.id===x.id)).length;
-      const totalNew=incoming.length,dupes=totalNew-(all.filter(x=>x.source==="rakuten_csv").length-csvRows.length);
-      csvSetMessage("読み込み完了：CSV内 "+totalNew+"件（現物明細）。既存データとの重複は追加せず保存しました。対象外 "+skipped+"行。取込済みCSV明細は合計 "+csvRows.length+"件です。");
+      const before=journalLoad().filter(x=>x.source==="rakuten_csv").length;
+      const after=all.filter(x=>x.source==="rakuten_csv").length;
+      csvSetMessage("読み込み完了：CSV内 "+incoming.length+"件（現物明細）。新規追加 "+(after-before)+"件、既存と重複 "+(incoming.length-(after-before))+"件。対象外 "+skipped+"行。取込済み明細は合計 "+after+"件です。");
     }catch(error){csvSetMessage("取り込みできませんでした："+(error&&error.message?error.message:"CSV形式を確認してください"));}
     event.target.value="";
   };
