@@ -439,18 +439,18 @@ function importRakutenCsv(event) {
       if(parsed.length<2)throw new Error("CSVに取引明細がありません。");
       const headers=parsed[0].map(x=>String(x).trim());
       const cols={
-        date:rakutenCol(headers,["約定日"]),code:rakutenCol(headers,["銘柄コード","コード"]),
+        date:rakutenCol(headers,["約定日","約定年月日"]),code:rakutenCol(headers,["銘柄コード","コード"]),
         name:rakutenCol(headers,["銘柄名","銘柄"]),market:rakutenCol(headers,["市場名称","市場"]),
-        account:rakutenCol(headers,["口座区分","口座"]),type:rakutenCol(headers,["取引区分","取引"]),
-        side:rakutenCol(headers,["売買区分","売買"]),qty:rakutenCol(headers,["数量［株］","数量[株]","数量"]),
-        price:rakutenCol(headers,["単価［円］","単価[円]","単価"]),fee:rakutenCol(headers,["手数料［円］","手数料[円]","手数料"]),
+        account:rakutenCol(headers,["口座区分","口座"]),type:rakutenCol(headers,["取引区分","取引種別","取引"]),
+        side:rakutenCol(headers,["売買区分","売買"]),qty:rakutenCol(headers,["数量［株］","数量[株]","約定数量","数量"]),
+        price:rakutenCol(headers,["単価［円］","単価[円]","約定単価","単価"]),fee:rakutenCol(headers,["手数料［円］","手数料[円]","手数料"]),
         tax:rakutenCol(headers,["税金等［円］","税金等[円]","税金等"]),expense:rakutenCol(headers,["諸費用［円］","諸費用[円]","諸費用"])
       };
       ["date","code","name","type","side","qty","price"].forEach(k=>{if(cols[k]<0)throw new Error("必要な列「"+k+"」が見つかりません。楽天証券の「取引履歴（国内株式）」CSVを選択してください。");});
       const incoming=[],occurrences=new Map();let skipped=0;
       parsed.slice(1).forEach((r,rowIndex)=>{
         const get=k=>cols[k]>=0?String(r[cols[k]]||"").trim():"";
-        const type=get("type"),sideRaw=get("side");
+        const type=get("type"),sideRaw=get("side")||type;
         if(!type.includes("現物")||(!sideRaw.includes("買")&&!sideRaw.includes("売"))){skipped++;return;}
         const side=sideRaw.includes("買")?"買付":"売付",qty=csvNumber(get("qty")),price=csvNumber(get("price"));
         const code=get("code").replace(/\D/g,"");
@@ -464,7 +464,8 @@ function importRakutenCsv(event) {
         incoming.push({id:"rakuten:"+encodeURIComponent(importKey),importKey,source:"rakuten_csv",rowOrder:rowIndex,code,name:get("name"),market:get("market"),account:get("account"),tradeType:type,side,tradeDate,shares:qty,price,fee,tax,expense,realizedPL:null});
       });
       if(!incoming.length)throw new Error("現物の買付・売付明細が見つかりません。CSVの種別と列名を確認してください。");
-      const merged=new Map(journalLoad().map(x=>[x.id,x]));incoming.forEach(x=>{if(!merged.has(x.id))merged.set(x.id,x);});
+      const existing=journalLoad(),existingCsvCount=existing.filter(x=>x.source==="rakuten_csv").length;
+      const merged=new Map(existing.map(x=>[x.id,x]));incoming.forEach(x=>{if(!merged.has(x.id))merged.set(x.id,x);});
       const all=Array.from(merged.values()),csvRows=all.filter(x=>x.source==="rakuten_csv").sort((a,b)=>(a.tradeDate||"").localeCompare(b.tradeDate||"")||Number(a.rowOrder||0)-Number(b.rowOrder||0));
       const positions=new Map();
       csvRows.forEach(item=>{
@@ -481,9 +482,8 @@ function importRakutenCsv(event) {
       });
       if(!journalStore(all))return;
       renderJournal();
-      const before=journalLoad().filter(x=>x.source==="rakuten_csv").length;
-      const after=all.filter(x=>x.source==="rakuten_csv").length;
-      csvSetMessage("読み込み完了：CSV内 "+incoming.length+"件（現物明細）。新規追加 "+(after-before)+"件、既存と重複 "+(incoming.length-(after-before))+"件。対象外 "+skipped+"行。取込済み明細は合計 "+after+"件です。");
+      const after=all.filter(x=>x.source==="rakuten_csv").length,newCount=after-existingCsvCount;
+      csvSetMessage("読み込み完了：CSV内 "+incoming.length+"件（現物明細）。新規追加 "+newCount+"件、既存と重複 "+(incoming.length-newCount)+"件。対象外 "+skipped+"行。取込済み明細は合計 "+after+"件です。");
     }catch(error){csvSetMessage("取り込みできませんでした："+(error&&error.message?error.message:"CSV形式を確認してください"));}
     event.target.value="";
   };
