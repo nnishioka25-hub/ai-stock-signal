@@ -1,0 +1,475 @@
+"""Self-contained Japanese HTML dashboard renderer."""
+from __future__ import annotations
+
+import html
+from datetime import datetime, timezone, timedelta
+from typing import Any
+from urllib.parse import urlparse
+
+JST = timezone(timedelta(hours=9))
+
+
+def esc(value: Any) -> str:
+    if value is None:
+        return "—"
+    return html.escape(str(value), quote=True)
+
+
+def yen(value: Any) -> str:
+    if value is None:
+        return "—"
+    try:
+        return f"{float(value):,.0f}円"
+    except (TypeError, ValueError):
+        return "—"
+
+
+def pct(value: Any, signed: bool = True) -> str:
+    if value is None:
+        return "—"
+    try:
+        number = float(value)
+        return f"{number:+.2f}%" if signed else f"{number:.2f}%"
+    except (TypeError, ValueError):
+        return "—"
+
+
+def safe_url(value: Any) -> str:
+    raw = str(value or "").strip()
+    parsed = urlparse(raw)
+    return raw if parsed.scheme == "https" and parsed.netloc else ""
+
+
+def list_html(items: Any) -> str:
+    if not items:
+        return "<p class='muted'>記載なし</p>"
+    return "<ul>" + "".join(f"<li>{esc(x)}</li>" for x in items) + "</ul>"
+
+
+def sparkline(stock: dict[str, Any]) -> str:
+    chart = stock.get("chart") or {}
+    series = chart.get("close") or []
+    ma5 = chart.get("ma5") or []
+    ma20 = chart.get("ma20") or []
+    if len(series) < 2:
+        return "<p class='muted'>チャートデータなし</p>"
+    all_values = [float(x) for x in series if x is not None]
+    if not all_values:
+        return "<p class='muted'>チャートデータなし</p>"
+    low, high = min(all_values), max(all_values)
+    span = max(high - low, 0.0001)
+    width, height, pad = 760, 150, 8
+
+    def path(values: list[Any]) -> str:
+        coords = []
+        usable = [(i, float(v)) for i, v in enumerate(values) if v is not None]
+        if len(usable) < 2:
+            return ""
+        for i, value in usable:
+            x = pad + i * (width - pad * 2) / max(len(values) - 1, 1)
+            y = height - pad - ((value - low) / span) * (height - pad * 2)
+            coords.append(f"{x:.1f},{y:.1f}")
+        return "M " + " L ".join(coords)
+
+    close_path = path(series)
+    ma5_path = path(ma5)
+    ma20_path = path(ma20)
+    return (
+        f"<svg class='sparkline' viewBox='0 0 {width} {height}' role='img' aria-label='終値と移動平均線'>"
+        f"<path d='{close_path}' fill='none' stroke='#dc4557' stroke-width='3'/>"
+        f"<path d='{ma5_path}' fill='none' stroke='#2f73c8' stroke-width='2' stroke-dasharray='7 4'/>"
+        f"<path d='{ma20_path}' fill='none' stroke='#d58a24' stroke-width='2' stroke-dasharray='3 4'/>"
+        "</svg><div class='legend'><span>終値</span><span>5日線</span><span>20日線</span></div>"
+    )
+
+
+def news_html(stock: dict[str, Any]) -> str:
+    news = stock.get("news") or []
+    if not news:
+        return f"<p class='muted'>ニュース：{esc(stock.get('news_status', '取得なし'))}。ニュースを材料とした判断は行っていません。</p>"
+    entries = []
+    for item in news:
+        url = safe_url(item.get("url"))
+        title = esc(item.get("title"))
+        title_html = f"<a href='{esc(url)}' target='_blank' rel='noopener noreferrer'>{title}</a>" if url else title
+        entries.append(
+            f"<li>{title_html}<small>{esc(item.get('publisher'))}　{esc(item.get('published_at'))}</small></li>"
+        )
+    return "<ul class='news-list'>" + "".join(entries) + "</ul>"
+
+
+def evaluation_html(label: str, evaluation: dict[str, Any] | None) -> str:
+    if not evaluation:
+        return f"<section class='ai-panel'><h4>{esc(label)}</h4><p class='warning-text'>未分析・分析失敗</p></section>"
+    decision = evaluation.get("decision", "—")
+    decision_class = "good" if decision == "BUY_CANDIDATE" else "bad" if decision == "AVOID" else "neutral"
+    return f"""
+    <section class='ai-panel'>
+      <div class='ai-heading'><h4>{esc(label)}</h4><span class='pill {decision_class}'>{esc(decision)}</span></div>
+      <div class='ai-scores'><strong>{esc(evaluation.get('rating'))}<small>/100点</small></strong><span>確信度 {esc(evaluation.get('confidence'))}/100</span></div>
+      <h5>評価理由</h5><p>{esc(evaluation.get('reasoning'))}</p>
+      <div class='two-col'><div><h5>上昇要因</h5>{list_html(evaluation.get('positives'))}</div><div><h5>リスク</h5>{list_html(evaluation.get('risks'))}</div></div>
+      <h5>ニュース評価</h5><p>{esc(evaluation.get('news_assessment'))}</p>
+      <h5>上昇シナリオ</h5><p>{esc(evaluation.get('bull_case'))}</p>
+      <h5>下落シナリオ</h5><p>{esc(evaluation.get('bear_case'))}</p>
+      <div class='two-col'><div><h5>エントリー条件</h5>{list_html(evaluation.get('entry_conditions'))}</div><div><h5>見送り条件</h5>{list_html(evaluation.get('avoid_conditions'))}</div></div>
+      <p class='muted tiny'>モデル：{esc(evaluation.get('model_id'))} / 入力データSHA-256：{esc(str(evaluation.get('input_sha256', ''))[:16])}…</p>
+    </section>"""
+
+
+def order_note_html(stock: dict[str, Any]) -> str:
+    """Render a manual Rakuten Securities order memo; never submits an order."""
+    levels = stock.get("price_levels") or {}
+    entry = levels.get("entry_reference")
+    take_profit = levels.get("take_profit")
+    stop_loss = levels.get("stop_loss")
+    shares = int(stock.get("board_lot_shares") or 100)
+    code = esc(stock.get("code"))
+    name = esc(stock.get("name"))
+
+    def data_price(value: Any) -> str:
+        try:
+            number = float(value)
+            return f"{number:.4f}".rstrip("0").rstrip(".")
+        except (TypeError, ValueError):
+            return ""
+
+    def signed_yen(value: Any) -> str:
+        if value is None:
+            return "算出不可"
+        try:
+            amount = int(round(float(value)))
+            return f"{amount:+,}円"
+        except (TypeError, ValueError):
+            return "算出不可"
+
+    profit_estimate = None
+    loss_estimate = None
+    try:
+        if entry is not None and take_profit is not None:
+            profit_estimate = (float(take_profit) - float(entry)) * shares
+        if entry is not None and stop_loss is not None:
+            loss_estimate = (float(stop_loss) - float(entry)) * shares
+    except (TypeError, ValueError):
+        pass
+
+    values_available = all(x is not None for x in (entry, take_profit, stop_loss))
+    copy_attrs = (
+        f"data-code='{code}' data-name='{name}' "
+        f"data-entry='{esc(data_price(entry))}' "
+        f"data-tp='{esc(data_price(take_profit))}' "
+        f"data-sl='{esc(data_price(stop_loss))}' "
+        f"data-shares='{shares}'"
+    )
+    if values_available:
+        body = f"""
+        <div class='order-note-grid'>
+          <div><label>購入検討の基準価格（直近終値）</label><strong>{yen(entry)}</strong></div>
+          <div><label>実際の買付価格</label><strong>当日の気配を見て手動決定</strong></div>
+          <div><label>利確用の売り指値（参考）</label><strong class='positive'>{yen(take_profit)}</strong></div>
+          <div><label>損切りの発動条件（参考）</label><strong class='negative'>市場価格が {yen(stop_loss)} 以下</strong></div>
+          <div><label>{shares}株の利確目安損益</label><strong class='positive'>{signed_yen(profit_estimate)}</strong></div>
+          <div><label>{shares}株の損切り目安損益</label><strong class='negative'>{signed_yen(loss_estimate)}</strong></div>
+        </div>
+        <p class='muted tiny'>損益目安は直近終値を基準にした概算です。実際の買付約定価格が異なる場合、損益は変わります。税金・手数料・スリッページを含みません。</p>
+        <button class='copy-btn copy-order-btn' {copy_attrs} onclick='copyOrderMemo(this)'>楽天証券用の注文メモをコピー</button>
+        """
+    else:
+        body = "<div class='warning-box'>ATRまたは価格条件が不足しているため、利確・損切りの注文価格を算出できません。注文価格を推測で補完しないでください。</div>"
+
+    return f"""
+    <section class='order-note'>
+      <div class='order-note-heading'><h4>楽天証券 注文設定メモ</h4><span class='pill neutral'>手動入力用・未発注</span></div>
+      <p class='muted'>この欄は注文内容を整理するためのメモです。AI Stock Signalから証券口座への接続・注文送信は行いません。</p>
+      {body}
+      <div class='order-method'>
+        <strong>利確・損切りを設定する際の注文方式候補</strong>
+        <p><b>逆指値付通常注文（国内株式・現物売り）</b>を確認してください。通常の売り指値（利確目安）を先に出し、その注文が約定する前に損切りの逆指値条件に達すると、通常注文が逆指値注文に訂正される方式です。</p>
+        <p>逆指値が発動した後の執行方法（成行・指値）は、注文画面でご自身が選択してください。成行でも指定価格での約定は保証されず、指値では売れ残る可能性があります。</p>
+        <p><b>5営業日以内に再確認：</b>注文の有効期限と保有期限は別です。注文が失効した場合や5営業日経過時に保有が続いている場合は、必ずご自身で状況を確認してください。</p>
+        <p class='tiny'><a href='https://www.rakuten-sec.co.jp/web/domestic/stock/rule/stop_limit.html' target='_blank' rel='noopener noreferrer'>楽天証券：逆指値注文の仕組み</a> ／ <a href='https://www.rakuten-sec.co.jp/ITS/marketspeed/onLineHelp/msman1_12_1.html' target='_blank' rel='noopener noreferrer'>現物取引の注文方法</a></p>
+      </div>
+    </section>"""
+
+
+def stock_card(stock: dict[str, Any], rank: int | None = None) -> str:
+    levels = stock.get("price_levels") or {}
+    level_note = levels.get("status", "")
+    final_score = stock.get("final_score")
+    badge = stock.get("consensus", "未判定")
+    return f"""
+    <article class='stock-card' id='stock-{esc(stock.get('code'))}'>
+      <div class='stock-top'>
+        <div><div class='rank-label'>{f'RANK {rank}' if rank else '分析対象'}</div><h3>{esc(stock.get('name'))} <small>({esc(stock.get('code'))})</small></h3><p class='muted'>{esc(stock.get('market'))} / データ基準日 {esc(stock.get('signal_date'))}</p></div>
+        <div class='score-block'><strong>{esc(final_score) if final_score is not None else '—'}</strong><small>/100</small><span>{esc(badge)}</span></div>
+      </div>
+      <div class='metrics-grid'>
+        <div><label>前日終値</label><strong>{yen(stock.get('price'))}</strong></div>
+        <div><label>前日比</label><strong>{pct(stock.get('change_1d_pct'))}</strong></div>
+        <div><label>出来高倍率</label><strong>{esc(stock.get('volume_ratio'))}倍</strong></div>
+        <div><label>100株参考額</label><strong>{yen(stock.get('board_lot_cost_yen'))}</strong></div>
+        <div><label>定量スコア</label><strong>{esc(stock.get('quant_score'))}/100</strong></div>
+        <div><label>AI一致度</label><strong>{esc(stock.get('agreement_score'))}/10</strong></div>
+      </div>
+      {sparkline(stock)}
+      <div class='levels-grid'>
+        <div><label>エントリー参考</label><strong>{yen(levels.get('entry_reference'))}</strong></div>
+        <div><label>利確参考</label><strong>{yen(levels.get('take_profit'))}</strong></div>
+        <div><label>損切り参考</label><strong>{yen(levels.get('stop_loss'))}</strong></div>
+        <div><label>リスクリワード</label><strong>{esc(levels.get('risk_reward')) if levels.get('risk_reward') is not None else '—'}</strong></div>
+      </div>
+      <p class='muted tiny'>価格目安：{esc(level_note)}。翌営業日の実際の約定価格ではありません。</p>
+      <div class='button-row'><button class='copy-btn' onclick="copyCode('{esc(stock.get('code'))}')">銘柄コードをコピー</button><a class='text-link' href='https://www.rakuten-sec.co.jp/' target='_blank' rel='noopener noreferrer'>楽天証券を開く</a></div>
+      {order_note_html(stock)}
+      <details class='detail-panel'><summary>AIの詳細評価・ニュース・根拠を見る</summary>
+        <div class='two-col'><div><h4>定量指標</h4><dl class='facts'>
+          <dt>3日騰落率</dt><dd>{pct(stock.get('change_3d_pct'))}</dd><dt>5日騰落率</dt><dd>{pct(stock.get('change_5d_pct'))}</dd><dt>20日騰落率</dt><dd>{pct(stock.get('change_20d_pct'))}</dd><dt>20日平均売買代金</dt><dd>{yen(stock.get('average_turnover_20d_yen'))}</dd><dt>ATR(14)</dt><dd>{yen(stock.get('atr14'))}</dd><dt>20日支持線</dt><dd>{yen(stock.get('support_20d'))}</dd><dt>20日抵抗線</dt><dd>{yen(stock.get('resistance_20d'))}</dd><dt>TOPIX対比強度</dt><dd>{pct(stock.get('relative_strength_20d_pct'))}</dd>
+        </dl></div><div><h4>ニュース</h4>{news_html(stock)}</div></div>
+        <div class='two-col'>{evaluation_html('Gemini A：上昇可能性', stock.get('ai_a'))}{evaluation_html('Gemini B：リスク審査', stock.get('ai_b'))}</div>
+      </details>
+    </article>"""
+
+
+def _backtest_html(backtest: dict[str, Any]) -> str:
+    labels = {
+        "quant_only": "定量分析のみ", "model_a_only": "Gemini Aのみ",
+        "model_b_only": "Gemini Bのみ", "ensemble": "2モデル合議",
+    }
+    rows = []
+    for method, horizons in backtest.items():
+        for horizon, values in horizons.items():
+            count = values.get("observations", 0)
+            win = values.get("win_rate_pct")
+            avg = values.get("average_net_return_pct")
+            avg_profit = values.get("average_profit_pct")
+            avg_loss = values.get("average_loss_pct")
+            factor = values.get("profit_factor")
+            payoff = values.get("payoff_ratio")
+            drawdown = values.get("signal_series_max_drawdown_pct")
+            rows.append(
+                f"<tr><td>{esc(labels.get(method, method))}</td><td>{esc(horizon)}営業日</td>"
+                f"<td>{count}</td><td>{(str(win)+'%') if win is not None else '—'}</td>"
+                f"<td>{(str(avg)+'%') if avg is not None else '—'}</td>"
+                f"<td>{(str(avg_profit)+'%') if avg_profit is not None else '—'}</td>"
+                f"<td>{(str(avg_loss)+'%') if avg_loss is not None else '—'}</td>"
+                f"<td>{factor if factor is not None else '—'}</td>"
+                f"<td>{payoff if payoff is not None else '—'}</td>"
+                f"<td>{(str(drawdown)+'%') if drawdown is not None else '—'}</td></tr>"
+            )
+    if not rows:
+        return "<p class='muted'>蓄積データがありません。シグナルの将来価格が確定すると順次集計されます。</p>"
+    return "<div class='table-wrap'><table><thead><tr><th>方式</th><th>保有日数</th><th>件数</th><th>勝率</th><th>平均損益</th><th>平均利益</th><th>平均損失</th><th>損益比（平均）</th><th>プロフィットファクター</th><th>参考最大DD</th></tr></thead><tbody>" + "".join(rows) + "</tbody></table></div><p class='muted tiny'>参考最大DDはシグナル日ごとの等ウェイト平均リターン系列から算出した診断値です。保有期間の重複や資金拘束を考慮した実ポートフォリオの最大ドローダウンではありません。</p>"
+
+
+
+
+def trade_journal_html() -> str:
+    """Client-side trade journal; data stays in this browser until exported."""
+    return """
+<section class="block" id="tradeJournal">
+  <h2>トレード記録・フィードバック</h2>
+  <p class="muted">実際の売買結果を記録し、AIシグナルと照合するための記録欄です。証券口座には接続しません。記録はこのブラウザ内に保存されます。別端末・別ブラウザには自動同期されないため、定期的にJSONを書き出して保管してください。</p>
+  <input type="hidden" id="journalId" value="">\n  <div class="journal-grid">
+    <label>銘柄コード<input id="journalCode" maxlength="12" placeholder="例：7203"></label>
+    <label>銘柄名<input id="journalName" maxlength="80" placeholder="例：トヨタ自動車"></label>
+    <label>記録区分<select id="journalStatus"><option value="保有中">購入・保有中</option><option value="決済済み">売却・決済済み</option><option value="見送り">見送り</option><option value="未約定">未約定</option></select></label>
+    <label>購入日<input id="journalEntryDate" type="date"></label>
+    <label>購入約定価格（円）<input id="journalEntryPrice" type="number" min="0" step="0.1" placeholder="例：2850"></label>
+    <label>株数<input id="journalShares" type="number" min="1" step="1" value="100"></label>
+    <label>売却日<input id="journalExitDate" type="date"></label>
+    <label>売却約定価格（円）<input id="journalExitPrice" type="number" min="0" step="0.1" placeholder="決済時に入力"></label>
+    <label>売買手数料等（合計・円）<input id="journalFees" type="number" min="0" step="1" value="0"></label>
+    <label>結果・理由<select id="journalReason"><option>AI候補を購入</option><option>利益確定</option><option>損切り</option><option>期限到来</option><option>価格条件不一致</option><option>時間がなく見送り</option><option>注文未約定</option><option>その他</option></select></label>
+  </div>
+  <label class="journal-wide">メモ<textarea id="journalNote" rows="2" maxlength="1000" placeholder="約定のずれ、判断理由、想定外の出来事など"></textarea></label>
+  <div class="button-row">
+    <button class="primary-btn" id="journalSave" type="button" onclick="saveJournalRecord()">記録を保存</button>
+    <button type="button" onclick="resetJournalForm()">入力をクリア</button>
+    <button type="button" onclick="exportJournal()">記録をJSON保存</button>
+    <label class="import-btn">JSONを読み込む<input id="journalImport" type="file" accept="application/json,.json" onchange="importJournal(event)"></label>
+  </div>
+  <p class="muted tiny" id="journalMessage" role="status" aria-live="polite"></p>
+  <div class="journal-stats" id="journalStats"></div>
+  <div class="table-wrap"><table id="journalTable"><thead><tr><th>銘柄</th><th>区分</th><th>購入</th><th>売却</th><th>株数</th><th>概算実現損益</th><th>理由</th><th>操作</th></tr></thead><tbody><tr><td colspan="8">記録はまだありません。</td></tr></tbody></table></div>
+  <p class="muted tiny">損益は（売却価格－購入価格）×株数－入力した手数料等で計算します。税金、配当、信用取引金利、その他費用は別途管理してください。記録は端末内のブラウザ保存領域に置かれます。ブラウザデータ消去前にJSONを書き出してください。</p>
+</section>
+<script>
+const JOURNAL_KEY = "aiStockSignal.tradeJournal.v1";
+function journalLoad() {
+  try { const value = JSON.parse(localStorage.getItem(JOURNAL_KEY) || "[]"); return Array.isArray(value) ? value : []; }
+  catch (_) { return []; }
+}
+function journalText(id) { return document.getElementById(id).value.trim(); }
+function journalSetMessage(message) { document.getElementById("journalMessage").textContent = message; }
+function journalProfit(item) {
+  const entry = Number(item.entryPrice), exit = Number(item.exitPrice), shares = Number(item.shares), fees = Number(item.fees || 0);
+  if (item.status !== "決済済み" || !(entry > 0) || !(exit > 0) || !(shares > 0)) return null;
+  return (exit - entry) * shares - fees;
+}
+function renderJournal() {
+  const rows = journalLoad();
+  const tbody = document.querySelector("#journalTable tbody");
+  tbody.replaceChildren();
+  let closed = 0, wins = 0, realized = 0;
+  rows.forEach(item => {
+    const tr = document.createElement("tr");
+    const profit = journalProfit(item);
+    if (profit !== null) { closed++; realized += profit; if (profit > 0) wins++; }
+    const values = [item.code + " " + item.name, item.status, item.entryPrice ? Number(item.entryPrice).toLocaleString("ja-JP") + "円" : "—", item.exitPrice ? Number(item.exitPrice).toLocaleString("ja-JP") + "円" : "—", item.shares || "—", profit === null ? "—" : Math.round(profit).toLocaleString("ja-JP") + "円", item.reason || "—"];
+    values.forEach(value => { const td = document.createElement("td"); td.textContent = value; tr.appendChild(td); });
+    const actions = document.createElement("td");
+    const edit = document.createElement("button"); edit.type = "button"; edit.textContent = "編集"; edit.addEventListener("click", () => editJournalRecord(item.id));
+    const del = document.createElement("button"); del.type = "button"; del.textContent = "削除"; del.addEventListener("click", () => deleteJournalRecord(item.id));
+    actions.append(edit, del); tr.appendChild(actions); tbody.appendChild(tr);
+  });
+  if (!rows.length) { const tr = document.createElement("tr"); const td = document.createElement("td"); td.colSpan = 8; td.textContent = "記録はまだありません。"; tr.appendChild(td); tbody.appendChild(tr); }
+  const stats = document.getElementById("journalStats"); stats.replaceChildren();
+  [["記録件数", rows.length + "件"], ["決済件数", closed + "件"], ["勝率", closed ? (wins / closed * 100).toFixed(1) + "%" : "—"], ["決済損益合計", Math.round(realized).toLocaleString("ja-JP") + "円"]].forEach(pair => {
+    const box = document.createElement("div"); box.className = "stat";
+    const label = document.createElement("label"); label.textContent = pair[0];
+    const strong = document.createElement("strong"); strong.textContent = pair[1];
+    box.append(label, strong); stats.appendChild(box);
+  });
+}
+function saveJournalRecord() {
+  const code = journalText("journalCode");
+  const status = journalText("journalStatus");
+  const entryPrice = journalText("journalEntryPrice"), exitPrice = journalText("journalExitPrice");
+  const shares = journalText("journalShares");
+  if (!code) { journalSetMessage("銘柄コードを入力してください。"); return; }
+  if (["保有中", "決済済み"].includes(status) && (!(Number(entryPrice) > 0) || !(Number(shares) > 0))) { journalSetMessage("購入価格と株数を正しく入力してください。"); return; }
+  if (status === "決済済み" && (!(Number(exitPrice) > 0) || !journalText("journalExitDate"))) { journalSetMessage("決済済みの場合は売却日と売却価格を入力してください。"); return; }
+  const id = journalText("journalId") || (Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
+  const record = {id, code, name: journalText("journalName"), status, entryDate: journalText("journalEntryDate"), entryPrice, shares, exitDate: journalText("journalExitDate"), exitPrice, fees: journalText("journalFees") || "0", reason: journalText("journalReason"), note: journalText("journalNote"), updatedAt: new Date().toISOString()};
+  const rows = journalLoad(), index = rows.findIndex(x => x.id === id);
+  if (index >= 0) rows[index] = record; else rows.unshift(record);
+  localStorage.setItem(JOURNAL_KEY, JSON.stringify(rows));
+  resetJournalForm(); renderJournal(); journalSetMessage("記録をこのブラウザに保存しました。");
+}
+function editJournalRecord(id) {
+  const item = journalLoad().find(x => x.id === id); if (!item) return;
+  document.getElementById("journalId").value = item.id;
+  [["journalCode","code"],["journalName","name"],["journalStatus","status"],["journalEntryDate","entryDate"],["journalEntryPrice","entryPrice"],["journalShares","shares"],["journalExitDate","exitDate"],["journalExitPrice","exitPrice"],["journalFees","fees"],["journalReason","reason"],["journalNote","note"]].forEach(pair => document.getElementById(pair[0]).value = item[pair[1]] || "");
+  document.getElementById("journalSave").textContent = "変更を保存";
+  document.getElementById("tradeJournal").scrollIntoView({behavior:"smooth"});
+}
+function resetJournalForm() {
+  ["journalId","journalCode","journalName","journalEntryDate","journalEntryPrice","journalExitDate","journalExitPrice","journalNote"].forEach(id => document.getElementById(id).value = "");
+  document.getElementById("journalStatus").value = "保有中";
+  document.getElementById("journalShares").value = "100";
+  document.getElementById("journalFees").value = "0";
+  document.getElementById("journalReason").value = "AI候補を購入";
+  document.getElementById("journalSave").textContent = "記録を保存";
+}
+function deleteJournalRecord(id) {
+  if (!confirm("この記録を削除しますか？")) return;
+  localStorage.setItem(JOURNAL_KEY, JSON.stringify(journalLoad().filter(x => x.id !== id)));
+  renderJournal(); journalSetMessage("記録を削除しました。");
+}
+function exportJournal() {
+  const blob = new Blob([JSON.stringify({format:"AI Stock Signal trade journal",version:1,records:journalLoad()}, null, 2)], {type:"application/json"});
+  const url = URL.createObjectURL(blob), link = document.createElement("a");
+  link.href = url; link.download = "ai-stock-signal-trades.json"; link.click(); URL.revokeObjectURL(url);
+}
+function importJournal(event) {
+  const file = event.target.files && event.target.files[0]; if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(reader.result), incoming = Array.isArray(parsed) ? parsed : parsed.records;
+      if (!Array.isArray(incoming) || incoming.some(x => !x || typeof x !== "object" || !x.code || !x.id)) throw new Error("invalid");
+      const merged = new Map(journalLoad().map(x => [x.id, x]));
+      incoming.forEach(x => merged.set(x.id, x));
+      localStorage.setItem(JOURNAL_KEY, JSON.stringify(Array.from(merged.values())));
+      renderJournal(); journalSetMessage(incoming.length + "件を読み込みました。");
+    } catch (_) { journalSetMessage("JSONを読み込めません。AI Stock Signalの書き出しファイルを選択してください。"); }
+    event.target.value = "";
+  };
+  reader.readAsText(file);
+}
+document.addEventListener("DOMContentLoaded", renderJournal);
+</script>
+"""
+
+
+def build_html(report: dict[str, Any]) -> str:
+    generated = report.get("generated_at_jst") or datetime.now(JST).strftime("%Y-%m-%d %H:%M:%S")
+    summary = report.get("summary", {})
+    candidates = report.get("candidates", [])
+    top_picks = report.get("top_picks", [])
+    complete = bool(report.get("complete"))
+    status_label = "100件評価・合議完了" if complete else "分析未完了"
+    status_class = "success" if complete else "warning"
+
+    top_html = "".join(stock_card(stock, index) for index, stock in enumerate(top_picks, 1))
+    if not top_html:
+        top_html = "<div class='empty-state'><h3>現在、完全分析済みのおすすめ候補はありません</h3><p>50銘柄×2モデルの100件評価が完了し、両モデルが候補と判断した銘柄のみを表示します。</p></div>"
+
+    table_rows = []
+    for stock in candidates:
+        table_rows.append(
+            "<tr>"
+            f"<td>{esc(stock.get('consensus_rank'))}</td>"
+            f"<td><button class='table-code' onclick=\"copyCode('{esc(stock.get('code'))}')\">{esc(stock.get('code'))}</button></td>"
+            f"<td>{esc(stock.get('name'))}</td>"
+            f"<td>{esc(stock.get('quant_score'))}</td>"
+            f"<td>{esc((stock.get('ai_a') or {}).get('rating'))}</td>"
+            f"<td>{esc((stock.get('ai_b') or {}).get('rating'))}</td>"
+            f"<td>{esc(stock.get('agreement_score', 0))}</td>"
+            f"<td>{esc(stock.get('final_score'))}</td>"
+            f"<td>{esc(stock.get('consensus'))}</td>"
+            f"<td><a href='#stock-{esc(stock.get('code'))}'>詳細</a></td></tr>"
+        )
+    if not table_rows:
+        table_rows.append("<tr><td colspan='10'>スクリーニング結果がありません。</td></tr>")
+
+    detail_html = "".join(stock_card(stock) for stock in candidates)
+    error_html = "".join(
+        f"<li>{esc(err.get('role'))} / {esc(err.get('ticker'))}：{esc(err.get('error'))}</li>"
+        for err in report.get("errors", [])
+    ) or "<li>記録されたエラーはありません。</li>"
+
+    return f"""<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>AI Stock Signal｜日本株短期分析</title>
+<style>
+:root{{--bg:#f4f6fa;--paper:#fff;--ink:#192436;--muted:#687487;--line:#e2e7ef;--blue:#255f9e;--green:#16764a;--red:#b33d48;--amber:#8b5d13}}
+*{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.55}}
+header{{background:linear-gradient(120deg,#13233a,#244e78);color:#fff;padding:30px 18px}}.wrap{{max-width:1180px;margin:auto;padding:0 16px}}header h1{{margin:0;font-size:clamp(25px,4vw,38px)}}header p{{margin:8px 0 0;color:#d5e1ef}}main{{padding:22px 0 48px}}section.block{{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:20px;margin:0 0 20px;box-shadow:0 5px 18px rgba(30,50,80,.04)}}h2{{margin:0 0 15px;font-size:22px}}h3{{margin:4px 0;font-size:21px}}h4{{margin:12px 0 6px}}h5{{margin:12px 0 4px;font-size:13px}}p{{margin:6px 0}}.muted,small{{color:var(--muted)}}.tiny{{font-size:11px}}.pill{{display:inline-block;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700}}.success,.good{{background:#e5f5ec;color:var(--green)}}.warning,.neutral{{background:#fff4db;color:var(--amber)}}.bad{{background:#fdecef;color:var(--red)}}
+.status-line{{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0 15px}}.stats{{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}}.stat{{background:#f7f9fc;border:1px solid var(--line);border-radius:12px;padding:12px}}.stat strong{{display:block;font-size:24px}}.stat label,.metrics-grid label,.levels-grid label{{display:block;color:var(--muted);font-size:12px}}
+.stock-card{{background:#fff;border:1px solid var(--line);border-radius:14px;padding:17px;margin:0 0 14px}}.stock-top{{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}}.rank-label{{color:var(--blue);font-size:11px;font-weight:800;letter-spacing:.12em}}.score-block{{min-width:88px;text-align:center;background:#f1f6fb;border-radius:12px;padding:8px}}.score-block strong{{display:block;font-size:27px}}.score-block small{{font-size:12px}}.score-block span{{display:block;font-size:11px;margin-top:4px}}
+.metrics-grid,.levels-grid{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:14px 0}}.metrics-grid>div,.levels-grid>div{{background:#f7f9fc;padding:10px;border-radius:9px}}.metrics-grid strong,.levels-grid strong{{display:block;margin-top:4px;font-size:16px}}.sparkline{{width:100%;height:130px;background:#fbfcfe;border-radius:8px;margin-top:4px}}.legend{{display:flex;gap:18px;font-size:11px;color:var(--muted)}}.legend span:nth-child(1)::before{{content:'●';color:#dc4557;margin-right:5px}}.legend span:nth-child(2)::before{{content:'●';color:#2f73c8;margin-right:5px}}.legend span:nth-child(3)::before{{content:'●';color:#d58a24;margin-right:5px}}
+.button-row{{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0}}button{{cursor:pointer}}.copy-btn{{border:0;border-radius:8px;padding:9px 13px;background:#245f98;color:white;font-weight:700}}.text-link{{color:var(--blue);font-weight:700}}details.detail-panel{{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}}summary{{cursor:pointer;font-weight:700;color:var(--blue)}}.two-col{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}}.ai-panel{{background:#f8fafd;border:1px solid var(--line);border-radius:10px;padding:13px;min-width:0}}.ai-heading{{display:flex;justify-content:space-between;align-items:center;gap:8px}}.ai-heading h4{{margin:0}}.ai-scores{{display:flex;justify-content:space-between;align-items:baseline;margin:8px 0}}.ai-scores strong{{font-size:24px}}.ai-scores small{{font-size:12px}}ul{{padding-left:20px;margin:5px 0}}li{{margin:3px 0}}.news-list small{{display:block;font-size:11px}}.facts{{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:8px 0}}.facts dt{{color:var(--muted)}}.facts dd{{margin:0;text-align:right;font-weight:650}}
+.table-wrap{{overflow:auto}}table{{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap}}th,td{{padding:10px 9px;border-bottom:1px solid var(--line);text-align:left}}th{{background:#f7f9fc;position:sticky;top:0}}.table-code{{border:0;background:transparent;color:var(--blue);font-weight:800;text-decoration:underline;padding:0}}input[type=search]{{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;margin:0 0 12px}}.empty-state{{border:1px dashed #cbd4e0;border-radius:12px;padding:26px;text-align:center;background:#fafbfd}}.warning-box{{background:#fff8e9;border:1px solid #f0d69a;border-radius:10px;padding:12px}}.footer{{color:var(--muted);font-size:12px;padding:10px 0 25px}}
+.order-note{{margin:14px 0;padding:15px;border:1px solid #d5e1ee;border-radius:12px;background:#f8fbff}}.order-note-heading{{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}}.order-note-heading h4{{margin:0}}.order-note-grid{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}}.order-note-grid>div{{background:#fff;border:1px solid var(--line);border-radius:9px;padding:10px;min-width:0}}.order-note-grid label{{display:block;font-size:12px;color:var(--muted)}}.order-note-grid strong{{display:block;margin-top:4px;overflow-wrap:anywhere}}.positive{{color:var(--green)}}.negative{{color:var(--red)}}.order-method{{margin-top:14px;padding:12px;background:#fff;border-radius:9px;border-left:4px solid #7896b7}}.order-method p{{font-size:13px}}.copy-order-btn{{margin-top:4px}}.journal-grid{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}}.journal-grid label,.journal-wide{{display:block;font-size:13px;font-weight:650}}.journal-grid input,.journal-grid select,.journal-wide textarea{{display:block;width:100%;margin-top:4px;padding:9px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font:inherit}}.journal-wide textarea{{width:100%}}.journal-stats{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:14px 0}}.primary-btn{{background:#1d5f9d;color:#fff;border:0}}.import-btn{{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:8px;padding:8px 12px;cursor:pointer;background:#fff;font-size:13px}}.import-btn input{{display:none}}@media(max-width:760px){{.journal-grid{{grid-template-columns:repeat(2,minmax(0,1fr))}}.journal-stats{{grid-template-columns:repeat(2,minmax(0,1fr))}}}}@media(max-width:760px){{.stats{{grid-template-columns:repeat(2,1fr)}}.metrics-grid,.levels-grid{{grid-template-columns:repeat(2,1fr)}}.two-col{{grid-template-columns:1fr}}section.block{{padding:14px}}.stock-card{{padding:12px}}header{{padding:22px 0}}}}
+</style></head><body>
+<header><div class="wrap"><h1>AI Stock Signal</h1><p>日本株・短期分析レポート ｜ 想定保有期間 1～5営業日</p></div></header>
+<main class="wrap">
+<section class="block"><div class="status-line"><span class="pill {status_class}">{status_label}</span><span class="muted">最終生成：{esc(generated)}（日本時間）</span></div>
+<div class="stats">
+<div class="stat"><label>抽出銘柄数</label><strong>{esc(summary.get('candidate_count', 0))}/50</strong></div>
+<div class="stat"><label>Gemini A評価</label><strong>{esc(summary.get('model_a_count', 0))}/50</strong></div>
+<div class="stat"><label>Gemini B評価</label><strong>{esc(summary.get('model_b_count', 0))}/50</strong></div>
+<div class="stat"><label>AI評価合計</label><strong>{esc(summary.get('evaluation_count', 0))}/100</strong></div>
+<div class="stat"><label>合議完了</label><strong>{esc(summary.get('consensus_count', 0))}/50</strong></div>
+</div><p class="muted tiny">株価基準日：{esc(summary.get('price_basis_date', '—'))} / 対象銘柄データ取得数：{esc(summary.get('downloaded_history_count', '—'))}</p>
+{('<div class="warning-box"><strong>未完了：</strong>100件のAI評価、50銘柄の抽出、または合議のいずれかが完了していません。下記は部分結果であり、完全なランキングではありません。</div>') if not complete else ''}</section>
+<section class="block"><h2>本日の注目候補 TOP5</h2><p class="muted">両モデルがBUY_CANDIDATEと判定した銘柄のみを表示。売買注文の指示ではありません。</p>{top_html}</section>
+<section class="block"><h2>抽出銘柄の分析ランキング（目標50銘柄）</h2><input type="search" id="stockSearch" placeholder="銘柄コード・銘柄名で検索" oninput="filterRows()"><div class="table-wrap"><table id="rankTable"><thead><tr><th>順位</th><th>コード</th><th>銘柄名</th><th>定量</th><th>AI A</th><th>AI B</th><th>一致度</th><th>総合</th><th>判定</th><th>詳細</th></tr></thead><tbody>{''.join(table_rows)}</tbody></table></div></section>
+<section class="block"><h2>全銘柄の個別分析</h2><p class="muted">抽出した銘柄ごとにチャート、定量指標、ニュース、Gemini A・Bの独立評価を確認できます。</p>{detail_html if detail_html else '<p>分析データはありません。</p>'}</section>
+<section class="block"><h2>過去シグナルの成績検証</h2><p class="muted">シグナル翌営業日の始値でエントリーし、1・3・5営業日後の終値で評価。概算往復コスト控除後の参考値です。将来価格が確定していないシグナルは集計しません。</p>{_backtest_html(report.get('backtest_summary', {}))}</section>
+<section class="block"><h2>エラー・未完了項目</h2><ul>{error_html}</ul></section>
+{trade_journal_html()}
+<section class="block"><h2>利用上の注意</h2><ul>
+<li>掲載価格は取得した日足データの最終終値であり、リアルタイム価格や翌営業日の約定価格ではありません。</li>
+<li>利確・損切りはATR・支持線・抵抗線による参考計算値であり、価格到達を保証しません。</li>
+<li>AIの判定は投資助言や利益の保証ではありません。最終判断、購入数量、注文価格、注文操作は利用者自身で行ってください。</li>
+<li>楽天証券への自動ログイン・口座接続・自動注文・自動売却は行いません。</li>
+<li>株価データはYahoo Finance経由のyfinanceを使用します。データの遅延・欠損・訂正や利用条件に留意してください。</li>
+<li>ニュースが取得できない場合は、ニュースを根拠とした評価を行いません。</li>
+</ul></section>
+<div class="footer">AI Stock Signal 2.0 ｜ データ基準日・評価件数を確認してからご利用ください。</div>
+</main><script>
+function copyCode(code){{if(navigator.clipboard&&navigator.clipboard.writeText){{navigator.clipboard.writeText(code).then(()=>alert('銘柄コード '+code+' をコピーしました。')).catch(()=>window.prompt('銘柄コード',code));}}else{{window.prompt('銘柄コード',code);}}}}
+function copyOrderMemo(button){{const d=button.dataset;const fmt=(v)=>v?Number(v).toLocaleString('ja-JP')+'円':'算出不可';const lines=['AI Stock Signal 2.0：楽天証券 注文設定メモ（手動入力用）','銘柄：'+(d.name||'')+' ('+(d.code||'')+')','買付検討の基準価格（直近終値）：'+fmt(d.entry),'利確用の売り指値（参考）：'+fmt(d.tp),'損切り発動条件（参考）：市場価格が '+fmt(d.sl)+' 以下','株数の計算例：'+(d.shares||'100')+'株','注文方式候補：逆指値付通常注文（国内株式・現物売り）','通常の売り指値と逆指値条件の詳細は楽天証券の注文画面で確認','買付価格・数量・逆指値発動後の成行/指値・注文有効期限は自分で確認して入力','このメモは未発注。AI Stock Signalから注文は送信されない。','基準価格は直近終値。実際の約定価格・損益を保証しない。'].join('\\n');if(navigator.clipboard&&navigator.clipboard.writeText){{navigator.clipboard.writeText(lines).then(()=>alert('注文メモをコピーしました。楽天証券の注文画面で内容を確認してください。')).catch(()=>window.prompt('注文メモをコピーしてください',lines));}}else{{window.prompt('注文メモをコピーしてください',lines);}}}}\nfunction filterRows(){{const q=document.getElementById('stockSearch').value.toLowerCase();document.querySelectorAll('#rankTable tbody tr').forEach(row=>{{row.style.display=row.innerText.toLowerCase().includes(q)?'':'none';}});}}
+</script></body></html>"""

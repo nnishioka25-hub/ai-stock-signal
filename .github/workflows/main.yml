@@ -1,1 +1,80 @@
-{"name":"Daily Stock Screening","on":{"schedule":[{"cron":"15 23 * * *"}],"workflow_dispatch":{}},"permissions":{"contents":"write"},"jobs":{"build":{"runs-on":"ubuntu-latest","steps":[{"uses":"actions/checkout@v4"},{"uses":"actions/setup-python@v5","with":{"python-version":"3.11"}},{"run":"pip install yfinance google-genai pandas openpyxl requests"},{"env":{"GEMINI_API_KEY":"${{ secrets.GEMINI_API_KEY }}"},"run":"python generate_dashboard.py"},{"run":"git config user.name \"github-actions\" && git config user.email \"actions@example.com\" && git add index.html tse_stocks.csv && (git commit -m \"update\" || exit 0) && git push"}]}}}
+name: Daily Stock Screening
+
+on:
+  schedule:
+    # 06:45 JST Monday-Friday = 21:45 UTC Sunday-Thursday; aim to finish by 08:00 JST.
+    - cron: "45 21 * * 0-4"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "休場日でも手動実行する"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout selected branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run stock analysis
+        id: analyze
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL_A: ${{ vars.GEMINI_MODEL_A || 'gemini-4-hydrogen' }}
+          GEMINI_MODEL_B: ${{ vars.GEMINI_MODEL_B || 'gemini-helium' }}
+          TZ: Asia/Tokyo
+        shell: bash
+        run: |
+          set +e
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.force }}" == "true" ]]; then
+            python generate_dashboard.py --force
+          else
+            python generate_dashboard.py
+          fi
+          status=$?
+          echo "exit_code=$status" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Publish report and run history
+        if: always()
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A index.html data/runs
+          if [ -f data/latest.json ]; then git add data/latest.json; fi
+          if [ -f tse_stocks.csv ]; then git add tse_stocks.csv; fi
+          if ! git diff --cached --quiet; then
+            git commit -m "Update AI stock signal report"
+            git push
+          else
+            echo "No report changes to publish."
+          fi
+
+      - name: Mark incomplete analysis as failed
+        if: steps.analyze.outputs.exit_code != '0'
+        run: |
+          echo "分析が未完了です。公開レポートで実際の完了件数を確認してください。"
+          exit 1
