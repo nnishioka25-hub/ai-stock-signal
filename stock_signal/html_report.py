@@ -269,7 +269,7 @@ def trade_journal_html() -> str:
 <section class="block" id="tradeJournal">
   <h2>トレード記録・フィードバック</h2>
   <p class="muted">実際の売買結果を記録し、AIシグナルと照合するための記録欄です。証券口座には接続しません。記録はこのブラウザ内に保存されます。別端末・別ブラウザには自動同期されないため、定期的にJSONを書き出して保管してください。</p>
-  <div class="journal-grid">
+  <input type="hidden" id="journalId" value="">\n  <div class="journal-grid">
     <label>銘柄コード<input id="journalCode" maxlength="12" placeholder="例：7203"></label>
     <label>銘柄名<input id="journalName" maxlength="80" placeholder="例：トヨタ自動車"></label>
     <label>記録区分<select id="journalStatus"><option value="保有中">購入・保有中</option><option value="決済済み">売却・決済済み</option><option value="見送り">見送り</option><option value="未約定">未約定</option></select></label>
