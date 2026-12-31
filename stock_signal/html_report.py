@@ -395,15 +395,17 @@ document.addEventListener("DOMContentLoaded", renderJournal);
 def build_html(report: dict[str, Any]) -> str:
     generated = report.get("generated_at_jst") or datetime.now(JST).strftime("%Y-%m-%d %H:%M:%S")
     summary = report.get("summary", {})
+    target_count = int(summary.get("target_count", 30))
+    requested_evaluations = target_count * 2
     candidates = report.get("candidates", [])
     top_picks = report.get("top_picks", [])
     complete = bool(report.get("complete"))
-    status_label = "100件評価・合議完了" if complete else "分析未完了"
+    status_label = f"{requested_evaluations}件評価・合議完了" if complete else "分析未完了"
     status_class = "success" if complete else "warning"
 
     top_html = "".join(stock_card(stock, index) for index, stock in enumerate(top_picks, 1))
     if not top_html:
-        top_html = "<div class='empty-state'><h3>現在、完全分析済みのおすすめ候補はありません</h3><p>50銘柄×2モデルの100件評価が完了し、両モデルが候補と判断した銘柄のみを表示します。</p></div>"
+        top_html = "<div class='empty-state'><h3>現在、完全分析済みのおすすめ候補はありません</h3><p>{target_count}銘柄×2モデルの{requested_evaluations}件評価が完了し、両モデルが候補と判断した銘柄のみを表示します。</p></div>"
 
     table_rows = []
     for stock in candidates:
@@ -447,15 +449,15 @@ header{{background:linear-gradient(120deg,#13233a,#244e78);color:#fff;padding:30
 <main class="wrap">
 <section class="block"><div class="status-line"><span class="pill {status_class}">{status_label}</span><span class="muted">最終生成：{esc(generated)}（日本時間）</span></div>
 <div class="stats">
-<div class="stat"><label>抽出銘柄数</label><strong>{esc(summary.get('candidate_count', 0))}/50</strong></div>
-<div class="stat"><label>Gemini A評価</label><strong>{esc(summary.get('model_a_count', 0))}/50</strong></div>
-<div class="stat"><label>Gemini B評価</label><strong>{esc(summary.get('model_b_count', 0))}/50</strong></div>
-<div class="stat"><label>AI評価合計</label><strong>{esc(summary.get('evaluation_count', 0))}/100</strong></div>
-<div class="stat"><label>合議完了</label><strong>{esc(summary.get('consensus_count', 0))}/50</strong></div>
+<div class="stat"><label>抽出銘柄数</label><strong>{esc(summary.get('candidate_count', 0))}/{target_count}</strong></div>
+<div class="stat"><label>Gemini A評価</label><strong>{esc(summary.get('model_a_count', 0))}/{target_count}</strong></div>
+<div class="stat"><label>Gemini B評価</label><strong>{esc(summary.get('model_b_count', 0))}/{target_count}</strong></div>
+<div class="stat"><label>AI評価合計</label><strong>{esc(summary.get('evaluation_count', 0))}/{requested_evaluations}</strong></div>
+<div class="stat"><label>合議完了</label><strong>{esc(summary.get('consensus_count', 0))}/{target_count}</strong></div>
 </div><p class="muted tiny">株価基準日：{esc(summary.get('price_basis_date', '—'))} / 対象銘柄データ取得数：{esc(summary.get('downloaded_history_count', '—'))}</p>
-{('<div class="warning-box"><strong>未完了：</strong>100件のAI評価、50銘柄の抽出、または合議のいずれかが完了していません。下記は部分結果であり、完全なランキングではありません。</div>') if not complete else ''}</section>
+{('<div class="warning-box"><strong>未完了：</strong>{requested_evaluations}件のAI評価、{target_count}銘柄の抽出、または合議のいずれかが完了していません。下記は部分結果であり、完全なランキングではありません。</div>') if not complete else ''}</section>
 <section class="block"><h2>本日の注目候補 TOP5</h2><p class="muted">両モデルがBUY_CANDIDATEと判定した銘柄のみを表示。売買注文の指示ではありません。</p>{top_html}</section>
-<section class="block"><h2>抽出銘柄の分析ランキング（目標50銘柄）</h2><input type="search" id="stockSearch" placeholder="銘柄コード・銘柄名で検索" oninput="filterRows()"><div class="table-wrap"><table id="rankTable"><thead><tr><th>順位</th><th>コード</th><th>銘柄名</th><th>定量</th><th>AI A</th><th>AI B</th><th>一致度</th><th>総合</th><th>判定</th><th>詳細</th></tr></thead><tbody>{''.join(table_rows)}</tbody></table></div></section>
+<section class="block"><h2>抽出銘柄の分析ランキング（目標{target_count}銘柄）</h2><input type="search" id="stockSearch" placeholder="銘柄コード・銘柄名で検索" oninput="filterRows()"><div class="table-wrap"><table id="rankTable"><thead><tr><th>順位</th><th>コード</th><th>銘柄名</th><th>定量</th><th>AI A</th><th>AI B</th><th>一致度</th><th>総合</th><th>判定</th><th>詳細</th></tr></thead><tbody>{''.join(table_rows)}</tbody></table></div></section>
 <section class="block"><h2>全銘柄の個別分析</h2><p class="muted">抽出した銘柄ごとにチャート、定量指標、ニュース、Gemini A・Bの独立評価を確認できます。</p>{detail_html if detail_html else '<p>分析データはありません。</p>'}</section>
 <section class="block"><h2>過去シグナルの成績検証</h2><p class="muted">シグナル翌営業日の始値でエントリーし、1・3・5営業日後の終値で評価。概算往復コスト控除後の参考値です。将来価格が確定していないシグナルは集計しません。</p>{_backtest_html(report.get('backtest_summary', {}))}</section>
 <section class="block"><h2>エラー・未完了項目</h2><ul>{error_html}</ul></section>
