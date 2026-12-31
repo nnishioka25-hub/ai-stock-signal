@@ -143,6 +143,7 @@ def score_history(
         "turnover_yen": int(latest_turnover),
         "average_turnover_20d_yen": int(average_turnover_20d),
         "board_lot_cost_yen": int(round(funds)),
+        "board_lot_shares": settings.board_lot,
         "ma5": round(ma5, 2),
         "ma20": round(ma20, 2),
         "ma60": round(ma60, 2),
