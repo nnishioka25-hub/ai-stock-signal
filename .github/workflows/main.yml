@@ -2,7 +2,7 @@ name: Daily Stock Screening
 
 on:
   schedule:
-    # 08:15 JST Monday-Friday = 23:15 UTC Sunday-Thursday.
+    # 07:00 JST Monday-Friday = 22:00 UTC Sunday-Thursday.
     - cron: "0 22 * * 0-4"
   workflow_dispatch:
     inputs:
