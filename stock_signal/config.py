@@ -32,7 +32,7 @@ class Settings:
     gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
     model_a: str = os.getenv("GEMINI_MODEL_A", "gemini-4-hydrogen")
     model_b: str = os.getenv("GEMINI_MODEL_B", "gemini-helium")
-    target_count: int = _int("TARGET_COUNT", 50)
+    target_count: int = _int("TARGET_COUNT", 30)
     top_n: int = _int("TOP_N", 5)
     max_budget_yen: int = _int("MAX_BUDGET_YEN", 150_000)
     board_lot: int = _int("BOARD_LOT", 100)
