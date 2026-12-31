@@ -405,7 +405,7 @@ def build_html(report: dict[str, Any]) -> str:
 
     top_html = "".join(stock_card(stock, index) for index, stock in enumerate(top_picks, 1))
     if not top_html:
-        top_html = "<div class='empty-state'><h3>現在、完全分析済みのおすすめ候補はありません</h3><p>{target_count}銘柄×2モデルの{requested_evaluations}件評価が完了し、両モデルが候補と判断した銘柄のみを表示します。</p></div>"
+        top_html = f"<div class='empty-state'><h3>現在、完全分析済みのおすすめ候補はありません</h3><p>{target_count}銘柄×2モデルの{requested_evaluations}件評価が完了し、両モデルが候補と判断した銘柄のみを表示します。</p></div>"
 
     table_rows = []
     for stock in candidates:
