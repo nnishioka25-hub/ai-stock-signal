@@ -117,6 +117,81 @@ def evaluation_html(label: str, evaluation: dict[str, Any] | None) -> str:
     </section>"""
 
 
+def order_note_html(stock: dict[str, Any]) -> str:
+    """Render a manual Rakuten Securities order memo; never submits an order."""
+    levels = stock.get("price_levels") or {}
+    entry = levels.get("entry_reference")
+    take_profit = levels.get("take_profit")
+    stop_loss = levels.get("stop_loss")
+    shares = int(stock.get("board_lot_shares") or 100)
+    code = esc(stock.get("code"))
+    name = esc(stock.get("name"))
+
+    def data_price(value: Any) -> str:
+        try:
+            number = float(value)
+            return f"{number:.4f}".rstrip("0").rstrip(".")
+        except (TypeError, ValueError):
+            return ""
+
+    def signed_yen(value: Any) -> str:
+        if value is None:
+            return "算出不可"
+        try:
+            amount = int(round(float(value)))
+            return f"{amount:+,}円"
+        except (TypeError, ValueError):
+            return "算出不可"
+
+    profit_estimate = None
+    loss_estimate = None
+    try:
+        if entry is not None and take_profit is not None:
+            profit_estimate = (float(take_profit) - float(entry)) * shares
+        if entry is not None and stop_loss is not None:
+            loss_estimate = (float(stop_loss) - float(entry)) * shares
+    except (TypeError, ValueError):
+        pass
+
+    values_available = all(x is not None for x in (entry, take_profit, stop_loss))
+    copy_attrs = (
+        f"data-code='{code}' data-name='{name}' "
+        f"data-entry='{esc(data_price(entry))}' "
+        f"data-tp='{esc(data_price(take_profit))}' "
+        f"data-sl='{esc(data_price(stop_loss))}' "
+        f"data-shares='{shares}'"
+    )
+    if values_available:
+        body = f"""
+        <div class='order-note-grid'>
+          <div><label>購入検討の基準価格（直近終値）</label><strong>{yen(entry)}</strong></div>
+          <div><label>実際の買付価格</label><strong>当日の気配を見て手動決定</strong></div>
+          <div><label>利確用の売り指値（参考）</label><strong class='positive'>{yen(take_profit)}</strong></div>
+          <div><label>損切りの発動条件（参考）</label><strong class='negative'>市場価格が {yen(stop_loss)} 以下</strong></div>
+          <div><label>{shares}株の利確目安損益</label><strong class='positive'>{signed_yen(profit_estimate)}</strong></div>
+          <div><label>{shares}株の損切り目安損益</label><strong class='negative'>{signed_yen(loss_estimate)}</strong></div>
+        </div>
+        <p class='muted tiny'>損益目安は直近終値を基準にした概算です。実際の買付約定価格が異なる場合、損益は変わります。税金・手数料・スリッページを含みません。</p>
+        <button class='copy-btn copy-order-btn' {copy_attrs} onclick='copyOrderMemo(this)'>楽天証券用の注文メモをコピー</button>
+        """
+    else:
+        body = "<div class='warning-box'>ATRまたは価格条件が不足しているため、利確・損切りの注文価格を算出できません。注文価格を推測で補完しないでください。</div>"
+
+    return f"""
+    <section class='order-note'>
+      <div class='order-note-heading'><h4>楽天証券 注文設定メモ</h4><span class='pill neutral'>手動入力用・未発注</span></div>
+      <p class='muted'>この欄は注文内容を整理するためのメモです。AI Stock Signalから証券口座への接続・注文送信は行いません。</p>
+      {body}
+      <div class='order-method'>
+        <strong>利確・損切りを設定する際の注文方式候補</strong>
+        <p><b>逆指値付通常注文（国内株式・現物売り）</b>を確認してください。通常の売り指値（利確目安）を先に出し、その注文が約定する前に損切りの逆指値条件に達すると、通常注文が逆指値注文に訂正される方式です。</p>
+        <p>逆指値が発動した後の執行方法（成行・指値）は、注文画面でご自身が選択してください。成行でも指定価格での約定は保証されず、指値では売れ残る可能性があります。</p>
+        <p><b>5営業日以内に再確認：</b>注文の有効期限と保有期限は別です。注文が失効した場合や5営業日経過時に保有が続いている場合は、必ずご自身で状況を確認してください。</p>
+        <p class='tiny'><a href='https://www.rakuten-sec.co.jp/web/domestic/stock/rule/stop_limit.html' target='_blank' rel='noopener noreferrer'>楽天証券：逆指値注文の仕組み</a> ／ <a href='https://www.rakuten-sec.co.jp/ITS/marketspeed/onLineHelp/msman1_12_1.html' target='_blank' rel='noopener noreferrer'>現物取引の注文方法</a></p>
+      </div>
+    </section>"""
+
+
 def stock_card(stock: dict[str, Any], rank: int | None = None) -> str:
     levels = stock.get("price_levels") or {}
     level_note = levels.get("status", "")
@@ -145,6 +220,7 @@ def stock_card(stock: dict[str, Any], rank: int | None = None) -> str:
       </div>
       <p class='muted tiny'>価格目安：{esc(level_note)}。翌営業日の実際の約定価格ではありません。</p>
       <div class='button-row'><button class='copy-btn' onclick="copyCode('{esc(stock.get('code'))}')">銘柄コードをコピー</button><a class='text-link' href='https://www.rakuten-sec.co.jp/' target='_blank' rel='noopener noreferrer'>楽天証券を開く</a></div>
+      {order_note_html(stock)}
       <details class='detail-panel'><summary>AIの詳細評価・ニュース・根拠を見る</summary>
         <div class='two-col'><div><h4>定量指標</h4><dl class='facts'>
           <dt>3日騰落率</dt><dd>{pct(stock.get('change_3d_pct'))}</dd><dt>5日騰落率</dt><dd>{pct(stock.get('change_5d_pct'))}</dd><dt>20日騰落率</dt><dd>{pct(stock.get('change_20d_pct'))}</dd><dt>20日平均売買代金</dt><dd>{yen(stock.get('average_turnover_20d_yen'))}</dd><dt>ATR(14)</dt><dd>{yen(stock.get('atr14'))}</dd><dt>20日支持線</dt><dd>{yen(stock.get('support_20d'))}</dd><dt>20日抵抗線</dt><dd>{yen(stock.get('resistance_20d'))}</dd><dt>TOPIX対比強度</dt><dd>{pct(stock.get('relative_strength_20d_pct'))}</dd>
@@ -234,7 +310,7 @@ header{{background:linear-gradient(120deg,#13233a,#244e78);color:#fff;padding:30
 .metrics-grid,.levels-grid{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:14px 0}}.metrics-grid>div,.levels-grid>div{{background:#f7f9fc;padding:10px;border-radius:9px}}.metrics-grid strong,.levels-grid strong{{display:block;margin-top:4px;font-size:16px}}.sparkline{{width:100%;height:130px;background:#fbfcfe;border-radius:8px;margin-top:4px}}.legend{{display:flex;gap:18px;font-size:11px;color:var(--muted)}}.legend span:nth-child(1)::before{{content:'●';color:#dc4557;margin-right:5px}}.legend span:nth-child(2)::before{{content:'●';color:#2f73c8;margin-right:5px}}.legend span:nth-child(3)::before{{content:'●';color:#d58a24;margin-right:5px}}
 .button-row{{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0}}button{{cursor:pointer}}.copy-btn{{border:0;border-radius:8px;padding:9px 13px;background:#245f98;color:white;font-weight:700}}.text-link{{color:var(--blue);font-weight:700}}details.detail-panel{{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}}summary{{cursor:pointer;font-weight:700;color:var(--blue)}}.two-col{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}}.ai-panel{{background:#f8fafd;border:1px solid var(--line);border-radius:10px;padding:13px;min-width:0}}.ai-heading{{display:flex;justify-content:space-between;align-items:center;gap:8px}}.ai-heading h4{{margin:0}}.ai-scores{{display:flex;justify-content:space-between;align-items:baseline;margin:8px 0}}.ai-scores strong{{font-size:24px}}.ai-scores small{{font-size:12px}}ul{{padding-left:20px;margin:5px 0}}li{{margin:3px 0}}.news-list small{{display:block;font-size:11px}}.facts{{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:8px 0}}.facts dt{{color:var(--muted)}}.facts dd{{margin:0;text-align:right;font-weight:650}}
 .table-wrap{{overflow:auto}}table{{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap}}th,td{{padding:10px 9px;border-bottom:1px solid var(--line);text-align:left}}th{{background:#f7f9fc;position:sticky;top:0}}.table-code{{border:0;background:transparent;color:var(--blue);font-weight:800;text-decoration:underline;padding:0}}input[type=search]{{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;margin:0 0 12px}}.empty-state{{border:1px dashed #cbd4e0;border-radius:12px;padding:26px;text-align:center;background:#fafbfd}}.warning-box{{background:#fff8e9;border:1px solid #f0d69a;border-radius:10px;padding:12px}}.footer{{color:var(--muted);font-size:12px;padding:10px 0 25px}}
-@media(max-width:760px){{.stats{{grid-template-columns:repeat(2,1fr)}}.metrics-grid,.levels-grid{{grid-template-columns:repeat(2,1fr)}}.two-col{{grid-template-columns:1fr}}section.block{{padding:14px}}.stock-card{{padding:12px}}header{{padding:22px 0}}}}
+.order-note{margin:14px 0;padding:15px;border:1px solid #d5e1ee;border-radius:12px;background:#f8fbff}.order-note-heading{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.order-note-heading h4{margin:0}.order-note-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}.order-note-grid>div{background:#fff;border:1px solid var(--line);border-radius:9px;padding:10px;min-width:0}.order-note-grid label{display:block;font-size:12px;color:var(--muted)}.order-note-grid strong{display:block;margin-top:4px;overflow-wrap:anywhere}.positive{color:var(--green)}.negative{color:var(--red)}.order-method{margin-top:14px;padding:12px;background:#fff;border-radius:9px;border-left:4px solid #7896b7}.order-method p{font-size:13px}.copy-order-btn{margin-top:4px}@media(max-width:760px){{.stats{{grid-template-columns:repeat(2,1fr)}}.metrics-grid,.levels-grid{{grid-template-columns:repeat(2,1fr)}}.two-col{{grid-template-columns:1fr}}section.block{{padding:14px}}.stock-card{{padding:12px}}header{{padding:22px 0}}}}
 </style></head><body>
 <header><div class="wrap"><h1>AI Stock Signal</h1><p>日本株・短期分析レポート ｜ 想定保有期間 1～5営業日</p></div></header>
 <main class="wrap">
@@ -263,5 +339,5 @@ header{{background:linear-gradient(120deg,#13233a,#244e78);color:#fff;padding:30
 <div class="footer">AI Stock Signal 2.0 ｜ データ基準日・評価件数を確認してからご利用ください。</div>
 </main><script>
 function copyCode(code){{if(navigator.clipboard&&navigator.clipboard.writeText){{navigator.clipboard.writeText(code).then(()=>alert('銘柄コード '+code+' をコピーしました。')).catch(()=>window.prompt('銘柄コード',code));}}else{{window.prompt('銘柄コード',code);}}}}
-function filterRows(){{const q=document.getElementById('stockSearch').value.toLowerCase();document.querySelectorAll('#rankTable tbody tr').forEach(row=>{{row.style.display=row.innerText.toLowerCase().includes(q)?'':'none';}});}}
+function copyOrderMemo(button){const d=button.dataset;const fmt=(v)=>v?Number(v).toLocaleString('ja-JP')+'円':'算出不可';const lines=['AI Stock Signal 2.0：楽天証券 注文設定メモ（手動入力用）','銘柄：'+(d.name||'')+' ('+(d.code||'')+')','買付検討の基準価格（直近終値）：'+fmt(d.entry),'利確用の売り指値（参考）：'+fmt(d.tp),'損切り発動条件（参考）：市場価格が '+fmt(d.sl)+' 以下','株数の計算例：'+(d.shares||'100')+'株','注文方式候補：逆指値付通常注文（国内株式・現物売り）','通常の売り指値と逆指値条件の詳細は楽天証券の注文画面で確認','買付価格・数量・逆指値発動後の成行/指値・注文有効期限は自分で確認して入力','このメモは未発注。AI Stock Signalから注文は送信されない。','基準価格は直近終値。実際の約定価格・損益を保証しない。'].join('\\n');if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(lines).then(()=>alert('注文メモをコピーしました。楽天証券の注文画面で内容を確認してください。')).catch(()=>window.prompt('注文メモをコピーしてください',lines));}else{window.prompt('注文メモをコピーしてください',lines);}}\nfunction filterRows(){{const q=document.getElementById('stockSearch').value.toLowerCase();document.querySelectorAll('#rankTable tbody tr').forEach(row=>{{row.style.display=row.innerText.toLowerCase().includes(q)?'':'none';}});}}
 </script></body></html>"""
