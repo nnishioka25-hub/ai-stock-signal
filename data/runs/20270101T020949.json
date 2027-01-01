@@ -12882,5 +12882,11 @@
         "signal_series_max_drawdown_pct": null
       }
     }
+  },
+  "backtest": {
+    "quant_only": {},
+    "model_a_only": {},
+    "model_b_only": {},
+    "ensemble": {}
   }
 }
