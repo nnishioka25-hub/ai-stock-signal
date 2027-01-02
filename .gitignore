@@ -5,3 +5,6 @@ __pycache__/
 *.pyc
 *.log
 *.tmp
+
+# Private trade data fetched by Actions; never commit
+/data/private/
