@@ -88,7 +88,7 @@ function journalStore(rows) {
 function journalText(id) { return document.getElementById(id).value.trim(); }
 function journalSetMessage(message) { const el=document.getElementById("journalMessage"); if(el) el.textContent=message; }
 function csvSetMessage(message) { document.getElementById("csvImportMessage").textContent=message; }
-const TRADE_SYNC_ENDPOINT = ""; // Set to the deployed Cloudflare Worker URL during one-time setup.
+const TRADE_SYNC_ENDPOINT = "https://ai-stock-signal-private-sync.nnishioka25.workers.dev";
 async function syncTradeJournal() {
   const status=document.getElementById("tradeSyncMessage");
   if(!TRADE_SYNC_ENDPOINT) {
