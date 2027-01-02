@@ -81,7 +81,12 @@ export default {
     const incoming = body.records.map(cleanRecord);
     if (incoming.some(x => !x)) return json({ error: "Invalid trade record" }, 400, origin);
 
-    const api = "https://api.github.com/repos/" + env.GITHUB_OWNER + "/" + env.GITHUB_REPO + "/contents/trade-journal.json";
+    if (!env.GITHUB_OWNER || !env.GITHUB_REPO || !env.GITHUB_BRANCH || !env.GITHUB_TOKEN) {
+      return json({ error: "Worker GitHub settings are incomplete. Check GITHUB_OWNER, GITHUB_REPO, GITHUB_BRANCH and GITHUB_TOKEN." }, 503, origin);
+    }
+
+    const repoApi = "https://api.github.com/repos/" + env.GITHUB_OWNER + "/" + env.GITHUB_REPO;
+    const api = repoApi + "/contents/trade-journal.json";
     const headers = {
       "Authorization": "Bearer " + env.GITHUB_TOKEN,
       "Accept": "application/vnd.github+json",
@@ -91,8 +96,17 @@ export default {
     };
 
     try {
-      const currentResponse = await fetch(api + "?ref=" + encodeURIComponent(env.GITHUB_BRANCH || "main"), { headers });
-      if (!currentResponse.ok) throw new Error("GitHub read failed (" + currentResponse.status + ")");
+      const repoResponse = await fetch(repoApi, { headers });
+      if (!repoResponse.ok) {
+        const detail = await repoResponse.text();
+        throw new Error("GitHub repository lookup failed (" + repoResponse.status + "): " + detail.slice(0, 240));
+      }
+
+      const currentResponse = await fetch(api + "?ref=" + encodeURIComponent(env.GITHUB_BRANCH), { headers });
+      if (!currentResponse.ok) {
+        const detail = await currentResponse.text();
+        throw new Error("GitHub trade-journal.json read failed (" + currentResponse.status + "): " + detail.slice(0, 240));
+      }
       const currentFile = await currentResponse.json();
       const binary = atob((currentFile.content || "").replace(/\r/g, ""));
       const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
@@ -102,6 +116,13 @@ export default {
 
       const merged = new Map(current.records.filter(x => x && typeof x.id === "string").map(x => [x.id, x]));
       for (const item of incoming) merged.set(item.id, { ...(merged.get(item.id) || {}), ...item });
+
+      // Zero-record connection tests verify authentication and private-file read access
+      // without creating a Git commit or changing the user's private trade journal.
+      if (incoming.length === 0) {
+        return json({ ok: true, received: 0, total: merged.size, readOnlyTest: true }, 200, origin);
+      }
+
       const result = {
         format: "AI Stock Signal trade journal",
         version: 2,
