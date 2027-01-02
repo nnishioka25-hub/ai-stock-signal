@@ -18,10 +18,19 @@ function json(data, status, origin) {
       "Cache-Control": "no-store",
       "Access-Control-Allow-Origin": origin,
       "Access-Control-Allow-Methods": "POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization",
       "Vary": "Origin"
     }
   });
+}
+
+function constantTimeEqual(leftValue, rightValue) {
+  const left = new TextEncoder().encode(leftValue);
+  const right = new TextEncoder().encode(rightValue);
+  if (left.length !== right.length) return false;
+  let difference = 0;
+  for (let i = 0; i < left.length; i++) difference |= left[i] ^ right[i];
+  return difference === 0;
 }
 
 function cleanRecord(record) {
@@ -43,12 +52,21 @@ export default {
       return new Response(null, { status: 204, headers: {
         "Access-Control-Allow-Origin": origin,
         "Access-Control-Allow-Methods": "POST, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type",
+        "Access-Control-Allow-Headers": "Content-Type, Authorization",
         "Access-Control-Max-Age": "86400",
         "Vary": "Origin"
       }});
     }
     if (request.method !== "POST") return json({ error: "Method not allowed" }, 405, origin);
+
+    if (!env.SYNC_API_KEY) {
+      return json({ error: "Sync authentication is not configured" }, 503, origin);
+    }
+    const authorization = request.headers.get("Authorization") || "";
+    const suppliedKey = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+    if (!constantTimeEqual(suppliedKey, env.SYNC_API_KEY)) {
+      return json({ error: "Unauthorized: enter the sync key configured for this Worker" }, 401, origin);
+    }
 
     const length = Number(request.headers.get("Content-Length") || 0);
     if (length > 1_000_000) return json({ error: "Payload too large" }, 413, origin);
