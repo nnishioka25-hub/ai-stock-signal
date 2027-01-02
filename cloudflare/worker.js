@@ -76,7 +76,7 @@ export default {
       const currentResponse = await fetch(api + "?ref=" + encodeURIComponent(env.GITHUB_BRANCH || "main"), { headers });
       if (!currentResponse.ok) throw new Error("GitHub read failed (" + currentResponse.status + ")");
       const currentFile = await currentResponse.json();
-      const binary = atob((currentFile.content || "").replace(/\\r/g, ""));
+      const binary = atob((currentFile.content || "").replace(/\r/g, ""));
       const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
       const currentText = new TextDecoder().decode(bytes);
       const current = JSON.parse(currentText);
@@ -90,7 +90,7 @@ export default {
         updatedAt: new Date().toISOString(),
         records: Array.from(merged.values())
       };
-      const content = JSON.stringify(result, null, 2) + "\\n";
+      const content = JSON.stringify(result, null, 2) + "\n";
       const bytesOut = new TextEncoder().encode(content);
       let binaryOut = "";
       for (let i = 0; i < bytesOut.length; i += 0x8000) {
