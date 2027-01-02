@@ -38,6 +38,16 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Load private trade feedback (optional until token is configured)
+        env:
+          TRADE_FEEDBACK_TOKEN: ${{ secrets.TRADE_FEEDBACK_TOKEN }}
+        run: |
+          if [ -n "$TRADE_FEEDBACK_TOKEN" ]; then
+            python scripts/fetch_private_trade_data.py
+          else
+            echo "Private trade feedback is not connected yet; continuing without it."
+          fi
+
       - name: Run stock analysis
         id: analyze
         env:
@@ -45,6 +55,7 @@ jobs:
           GEMINI_MODEL_A: ${{ vars.GEMINI_MODEL_A || 'gemini-4-hydrogen' }}
           GEMINI_MODEL_B: ${{ vars.GEMINI_MODEL_B || 'gemini-helium' }}
           TZ: Asia/Tokyo
+          TRADE_FEEDBACK_FILE: data/private/trade-journal.json
         shell: bash
         run: |
           set +e
