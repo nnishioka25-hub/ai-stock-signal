@@ -30,42 +30,46 @@ def load_trade_feedback(path: Path) -> dict[str, Any]:
 
     csv_rows = [x for x in records if isinstance(x, dict) and x.get("source") == "rakuten_csv"]
     manual_rows = [x for x in records if isinstance(x, dict) and x.get("source") != "rakuten_csv"]
-    # Avoid double-counting when a user has both CSV imports and manual notes.
     closed_returns: list[tuple[float, float]] = []
     invested = 0.0
     if csv_rows:
-        for row in csv_rows:
+        positions: dict[str, dict[str, float]] = {}
+        for row in sorted(csv_rows, key=lambda x: (str(x.get("tradeDate", "")), int(x.get("rowOrder", 0) or 0))):
             try:
-                shares = float(row.get("shares") or 0)
-                price = float(row.get("price") or 0)
-                if row.get("side") == "買付" and shares > 0 and price > 0:
-                    invested += shares * price
-                if row.get("side") == "売付" and row.get("realizedPL") is not None:
-                    pl = float(row["realizedPL"])
-                    if shares > 0 and price > 0:
-                        # Denominator uses the sale value only as a conservative proxy when
-                        # the CSV importer did not export per-lot acquisition cost.
-                        closed_returns.append((pl, shares * price))
+                shares, price = float(row.get("shares") or 0), float(row.get("price") or 0)
+                costs = sum(float(row.get(k) or 0) for k in ("fee", "tax", "expense"))
+                if shares <= 0 or price <= 0:
+                    continue
+                key = f"{row.get('account', '')}|{row.get('code', '')}"
+                pos = positions.setdefault(key, {"qty": 0.0, "cost": 0.0})
+                if row.get("side") == "買付":
+                    pos["qty"] += shares
+                    pos["cost"] += shares * price + costs
+                elif row.get("side") == "売付" and row.get("realizedPL") is not None and pos["qty"] >= shares and pos["qty"] > 0:
+                    avg_cost = pos["cost"] / pos["qty"]
+                    closed_basis = avg_cost * shares
+                    closed_returns.append((float(row["realizedPL"]), closed_basis))
+                    pos["qty"] -= shares
+                    pos["cost"] -= closed_basis
             except (TypeError, ValueError):
                 continue
-        source = "楽天証券CSV"
-        record_count = len(csv_rows)
+        invested = sum(pos["cost"] for pos in positions.values() if pos["qty"] > 0)
+        source, record_count = "楽天証券CSV", len(csv_rows)
     else:
         for row in manual_rows:
-            if row.get("status") != "決済済み":
-                continue
             try:
                 entry = float(row.get("entryPrice") or 0)
-                exit_price = float(row.get("exitPrice") or 0)
                 shares = float(row.get("shares") or 0)
-                fees = float(row.get("fees") or 0)
-                if entry > 0 and exit_price > 0 and shares > 0:
-                    closed_returns.append(((exit_price - entry) * shares - fees, entry * shares))
+                if row.get("status") == "保有中" and entry > 0 and shares > 0:
                     invested += entry * shares
+                elif row.get("status") == "決済済み":
+                    exit_price = float(row.get("exitPrice") or 0)
+                    fees = float(row.get("fees") or 0)
+                    if entry > 0 and exit_price > 0 and shares > 0:
+                        closed_returns.append(((exit_price - entry) * shares - fees, entry * shares))
             except (TypeError, ValueError):
                 continue
-        source = "手動記録"
-        record_count = len(manual_rows)
+        source, record_count = "手動記録", len(manual_rows)
 
     closed = len(closed_returns)
     total_pl = sum(x[0] for x in closed_returns) if closed else None
@@ -87,7 +91,7 @@ def load_trade_feedback(path: Path) -> dict[str, Any]:
         "available": True, "record_count": record_count, "closed_count": closed,
         "win_rate_pct": round(win_rate, 2) if win_rate is not None else None,
         "realized_pl_yen": round(total_pl, 2) if total_pl is not None else None,
-        "invested_amount_yen": round(invested, 2) if invested > 0 else None,
+        "invested_amount_yen": round(invested, 2),
         "realized_pl_pct": round(pl_pct, 2) if pl_pct is not None else None,
         "source": source, "prompt_context": context,
     }
