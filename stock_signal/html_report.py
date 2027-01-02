@@ -268,7 +268,8 @@ def trade_journal_html() -> str:
     return """
 <section class="block" id="tradeJournal">
   <h2>トレード記録・フィードバック</h2>
-  <p class="muted">楽天証券の国内株式・現物取引履歴CSVを読み込み、このブラウザ内に保存します。CSVファイル自体は送信・保存しません。読み込み後、件数と内容を確認できれば元CSVは削除できます。別端末・別ブラウザには自動同期されないため、定期的にJSONバックアップを保存してください。</p>
+  <p class="muted">楽天証券の国内株式・現物取引履歴CSVを読み込み、損益を計算して非公開リポジトリへ自動同期します。CSVファイル自体は送信せず、解析した取引記録だけを送信します。</p>
+  <div class="warning-box"><strong>初回のみ同期設定が必要です。</strong><p class="tiny">管理者から受け取った同期キーを登録してください。GitHubアクセストークンはHTMLに入力しません。</p><div class="button-row"><input id="syncKeyInput" type="password" autocomplete="off" placeholder="同期キー（初回設定）" style="max-width:320px;padding:9px;border:1px solid var(--line);border-radius:8px"><button type="button" onclick="saveSyncSettings()">同期キーを保存</button><button type="button" onclick="clearSyncSettings()">解除</button></div><p class="tiny muted" id="syncStatus" role="status">同期設定を確認してください。</p></div>
   <div class="journal-import-panel">
     <strong>楽天証券CSVの取り込み</strong>
     <p class="muted tiny">楽天証券の「取引履歴（国内株式）」で種別を「現物」にし、可能なら期間を「すべて」にしてCSV保存してください。初回は過去の買付履歴も含めると、売却損益をより正確に計算できます。</p>
@@ -311,6 +312,12 @@ def trade_journal_html() -> str:
 </section>
 <script>
 const JOURNAL_KEY = "aiStockSignal.tradeJournal.v1";
+const SYNC_KEY = "aiStockSignal.privateSyncKey.v1";
+const SYNC_ENDPOINT = "https://ai-stock-signal-sync.YOUR_SUBDOMAIN.workers.dev";
+function saveSyncSettings(){const key=document.getElementById("syncKeyInput").value.trim();if(!key){syncSetStatus("同期キーを入力してください。");return;}localStorage.setItem(SYNC_KEY,key);document.getElementById("syncKeyInput").value="";syncSetStatus("同期キーを保存しました。CSVを取り込むと自動同期します。");}
+function clearSyncSettings(){localStorage.removeItem(SYNC_KEY);syncSetStatus("同期設定を解除しました。");}
+function syncSetStatus(message){const el=document.getElementById("syncStatus");if(el)el.textContent=message;}
+async function syncJournalToPrivate(){const key=localStorage.getItem(SYNC_KEY);if(!key){syncSetStatus("同期キー未設定。初回設定を行ってください。");return false;}try{const response=await fetch(SYNC_ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+key},body:JSON.stringify({format:"AI Stock Signal trade journal",version:2,records:journalLoad()})});if(!response.ok)throw new Error("HTTP "+response.status);const result=await response.json();syncSetStatus("非公開リポジトリへ同期しました（"+result.record_count+"件）。");return true;}catch(error){syncSetStatus("同期に失敗しました。接続設定・通信状態を確認してください。");return false;}}
 function journalLoad() {
   try { const value = JSON.parse(localStorage.getItem(JOURNAL_KEY) || "[]"); return Array.isArray(value) ? value : []; }
   catch (_) { return []; }
@@ -484,6 +491,7 @@ function importRakutenCsv(event) {
       renderJournal();
       const after=all.filter(x=>x.source==="rakuten_csv").length,newCount=after-existingCsvCount;
       csvSetMessage("読み込み完了：CSV内 "+incoming.length+"件（現物明細）。新規追加 "+newCount+"件、既存と重複 "+(incoming.length-newCount)+"件。対象外 "+skipped+"行。取込済み明細は合計 "+after+"件です。");
+      syncJournalToPrivate();
     }catch(error){csvSetMessage("取り込みできませんでした："+(error&&error.message?error.message:"CSV形式を確認してください"));}
     event.target.value="";
   };
