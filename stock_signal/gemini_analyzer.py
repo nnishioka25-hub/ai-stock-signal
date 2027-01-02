@@ -12,6 +12,12 @@ from pydantic import BaseModel, Field
 from .config import settings
 
 _CLIENT = None
+_TRADE_FEEDBACK_CONTEXT = "実売買フィードバックなし。"
+
+
+def set_trade_feedback_context(value: str) -> None:
+    global _TRADE_FEEDBACK_CONTEXT
+    _TRADE_FEEDBACK_CONTEXT = str(value or "実売買フィードバックなし。")
 
 
 def _get_client():
