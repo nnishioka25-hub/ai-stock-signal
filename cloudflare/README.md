@@ -23,6 +23,8 @@ This relay keeps the GitHub write token off the public GitHub Pages site. The Wo
 
 - Download the Rakuten Securities domestic-stock cash-trade CSV and select it in the AI Stock Signal page.
 - Enter the sync key configured in the Worker.
+- To display records already stored in the private repository on another browser/device, enter the same sync key and select **「非公開GitHubから取引記録を読み込む」**. The Worker returns the private journal over HTTPS; the page stores it in that browser's local storage and renders the transaction table.
+- The read operation does not write to GitHub. Existing browser-only records are preserved; when the same record ID exists in both locations, the private GitHub version takes precedence in the browser.
 - The page parses the CSV locally, saves the journal in browser storage, and sends the sanitized journal JSON over HTTPS to the Worker.
 - The Worker merges by record ID and writes to the private repository. The public repository and public page never receive the trade journal.
 - The next scheduled Actions run reads the private journal using the existing read-only `TRADE_FEEDBACK_TOKEN`.
