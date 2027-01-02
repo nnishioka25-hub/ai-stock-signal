@@ -495,6 +495,26 @@ document.addEventListener("DOMContentLoaded",renderJournal);
 """
 
 
+
+def _trade_feedback_public_html(feedback: dict[str, Any]) -> str:
+    """Expose aggregate performance only; never render per-trade details."""
+    if not feedback or not feedback.get("available"):
+        return "<section class='block'><h2>実売買フィードバック</h2><p class='muted'>非公開の取引実績は未接続です。実績データがない状態で損益を推測して表示しません。</p></section>"
+    amount = feedback.get("invested_amount_yen")
+    pl_pct = feedback.get("realized_pl_pct")
+    pl_yen = feedback.get("realized_pl_yen")
+    amount_text = yen(amount) if amount is not None else "—"
+    pct_text = pct(pl_pct) if pl_pct is not None else "—"
+    pl_text = yen(pl_yen) if pl_yen is not None else "—"
+    return ("<section class='block'><h2>実売買フィードバック（集計）</h2>"
+            "<div class='stats'>"
+            f"<div class='stat'><label>現在の投資額（取得原価）</label><strong>{esc(amount_text)}</strong></div>"
+            f"<div class='stat'><label>決済損益率</label><strong>{esc(pct_text)}</strong></div>"
+            f"<div class='stat'><label>決済損益額</label><strong>{esc(pl_text)}</strong></div>"
+            f"<div class='stat'><label>決済件数</label><strong>{esc(feedback.get('closed_count', 0))}</strong></div>"
+            f"<div class='stat'><label>勝率</label><strong>{esc(pct(feedback.get('win_rate_pct'), signed=False))}</strong></div>"
+            "</div><p class='muted tiny'>公開するのは集計値のみです。銘柄別の約定明細・日時・株数は公開しません。決済損益率は決済済み取引の取得原価合計を分母にした参考値です。</p></section>")
+
 def build_html(report: dict[str, Any]) -> str:
     generated = report.get("generated_at_jst") or datetime.now(JST).strftime("%Y-%m-%d %H:%M:%S")
     summary = report.get("summary", {})
@@ -560,6 +580,7 @@ header{{background:linear-gradient(120deg,#13233a,#244e78);color:#fff;padding:30
 </div><p class="muted tiny">株価基準日：{esc(summary.get('price_basis_date', '—'))} / 対象銘柄データ取得数：{esc(summary.get('downloaded_history_count', '—'))}</p>
 {('<div class="warning-box"><strong>未完了：</strong>{requested_evaluations}件のAI評価、{target_count}銘柄の抽出、または合議のいずれかが完了していません。下記は部分結果であり、完全なランキングではありません。</div>') if not complete else ''}</section>
 {trade_journal_html()}
+{_trade_feedback_public_html(report.get("trade_feedback", {}))}
 <section class="block"><h2>本日の注目候補 TOP5</h2><p class="muted">両モデルがBUY_CANDIDATEと判定した銘柄のみを表示。売買注文の指示ではありません。</p>{top_html}</section>
 <section class="block"><h2>抽出銘柄の分析ランキング（目標{target_count}銘柄）</h2><input type="search" id="stockSearch" placeholder="銘柄コード・銘柄名で検索" oninput="filterRows()"><div class="table-wrap"><table id="rankTable"><thead><tr><th>順位</th><th>コード</th><th>銘柄名</th><th>定量</th><th>AI A</th><th>AI B</th><th>一致度</th><th>総合</th><th>判定</th><th>詳細</th></tr></thead><tbody>{''.join(table_rows)}</tbody></table></div></section>
 <section class="block" id="details"><h2>全銘柄の個別分析</h2><p class="muted">抽出した銘柄ごとにチャート、定量指標、ニュース、Gemini A・Bの独立評価を確認できます。</p>{detail_html if detail_html else '<p>分析データはありません。</p>'}</section>

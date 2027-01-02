@@ -12,11 +12,12 @@ from .backtest import summarize_backtest, update_past_runs
 from .calendar_utils import JST, is_jpx_business_day, now_jst
 from .config import settings
 from .consensus import merge_consensus
-from .gemini_analyzer import analyze_universe
+from .gemini_analyzer import analyze_universe, set_trade_feedback_context
 from .html_report import build_html
 from .market_data import download_all_history, load_stock_universe
 from .news import fetch_news
 from .screener import screen_stocks
+from .trade_feedback import load_trade_feedback
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +65,9 @@ def run_daily(force: bool = False) -> dict[str, Any] | None:
         return None
 
     logger.info("AI Stock Signal 2.0 開始: %s", current.isoformat())
+    feedback_path = Path(__import__("os").getenv("TRADE_FEEDBACK_FILE", "data/private/trade-journal.json"))
+    trade_feedback = load_trade_feedback(feedback_path)
+    set_trade_feedback_context(trade_feedback.get("prompt_context", "実売買フィードバックなし"))
     try:
         universe = load_stock_universe()
         histories, benchmark = download_all_history(universe)
@@ -84,6 +88,7 @@ def run_daily(force: bool = False) -> dict[str, Any] | None:
             "errors": [{"role": "データ取得", "ticker": "—", "error": str(exc)}],
             "candidates": [], "top_picks": [],
             "backtest_summary": summarize_backtest(settings.runs_dir),
+            "trade_feedback": trade_feedback,
         }
         timestamp = current.strftime("%Y%m%dT%H%M%S")
         _json_write(settings.runs_dir / f"{timestamp}.json", failure_report)
@@ -156,6 +161,7 @@ def run_daily(force: bool = False) -> dict[str, Any] | None:
         "candidates": merged,
         "top_picks": top_picks,
         "backtest_summary": backtest_summary,
+        "trade_feedback": trade_feedback,
     }
 
     timestamp = current.strftime("%Y%m%dT%H%M%S")

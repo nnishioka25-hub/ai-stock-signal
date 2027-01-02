@@ -79,3 +79,21 @@ def test_trade_journal_has_manual_entry_and_feedback_without_brokerage_api():
         assert phrase in rendered
     assert "fetch(" not in rendered
     assert "api.rakuten" not in rendered
+
+
+def test_public_html_shows_aggregate_trade_feedback_only():
+    report = {
+        "generated_at_jst": "2027-01-02 08:00:00", "complete": False,
+        "summary": {"candidate_count": 0, "model_a_count": 0, "model_b_count": 0,
+                    "evaluation_count": 0, "consensus_count": 0,
+                    "downloaded_history_count": 0, "price_basis_date": "—"},
+        "errors": [], "candidates": [], "top_picks": [], "backtest_summary": {},
+        "trade_feedback": {"available": True, "invested_amount_yen": 70000,
+            "realized_pl_pct": 3.5, "realized_pl_yen": 2450,
+            "closed_count": 4, "win_rate_pct": 75.0},
+    }
+    rendered = build_html(report)
+    assert "現在の投資額（取得原価）" in rendered
+    assert "決済損益率" in rendered
+    assert "+3.50%" in rendered
+    assert "銘柄別の約定明細" in rendered
