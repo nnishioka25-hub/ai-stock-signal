@@ -207,7 +207,7 @@ function exportJournal() {
 function importJournal(event) {
   const file=event.target.files&&event.target.files[0];if(!file)return;
   const reader=new FileReader();
-  reader.onload=()=>{
+  reader.onload=async()=>{
     try{
       const parsed=JSON.parse(reader.result),incoming=Array.isArray(parsed)?parsed:parsed.records;
       if(!Array.isArray(incoming)||incoming.some(x=>!x||typeof x!=="object"||!x.code||!x.id))throw new Error("invalid");
@@ -224,9 +224,8 @@ function parseCsv(text) {
     if(quoted){if(c==='"'&&next==='"'){field+='"';i++;}else if(c==='"')quoted=false;else field+=c;}
     else if(c==='"')quoted=true;
     else if(c===","){row.push(field);field="";}
-    else if(c==="
-"){row.push(field);rows.push(row);row=[];field="";}
-    else if(c!=="")field+=c;
+    else if(c==="\n"){row.push(field);rows.push(row);row=[];field="";}
+    else if(c!=="\r")field+=c;
   }
   if(field.length||row.length){row.push(field);rows.push(row);}
   return rows.filter(r=>r.some(v=>String(v).trim()!==""));
@@ -246,7 +245,7 @@ function importRakutenCsv(event) {
   const file=event.target.files&&event.target.files[0];if(!file)return;
   csvSetMessage("CSVを読み込んでいます…");
   const reader=new FileReader();
-  reader.onload=()=>{
+  reader.onload=async()=>{
     try{
       const parsed=parseCsv(String(reader.result||"").replace(/^﻿/,""));
       if(parsed.length<2)throw new Error("CSVに取引明細がありません。");
