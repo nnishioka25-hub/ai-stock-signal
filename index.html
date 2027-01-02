@@ -35,6 +35,8 @@ header{background:linear-gradient(120deg,#13233a,#244e78);color:#fff;padding:30p
   <div class="journal-import-panel">
     <strong>楽天証券CSVの取り込み</strong>
     <p class="muted tiny">楽天証券の「取引履歴（国内株式）」で種別を「現物」にし、可能なら期間を「すべて」にしてCSV保存してください。初回は過去の買付履歴も含めると、売却損益をより正確に計算できます。</p>
+    <label>同期キー（Cloudflareに登録したSYNC_API_KEY）<input id="tradeSyncKey" type="password" autocomplete="off" placeholder="同期キーを入力"></label>
+    <p class="muted tiny">同期キーはこの画面に保存されません。CSVを取り込むたびに入力してください。</p>
     <div class="button-row">
       <label class="import-btn">楽天証券CSVを読み込む<input id="rakutenCsvImport" type="file" accept=".csv,text/csv" onchange="importRakutenCsv(event)"></label>
       <span class="muted tiny">対応：国内株式・現物／Shift-JIS・CP932</span>
@@ -97,8 +99,8 @@ async function syncTradeJournal() {
   try {
     const payload={format:"AI Stock Signal trade journal",version:2,records:journalLoad()};
     const response=await fetch(TRADE_SYNC_ENDPOINT,{
-      method:"POST",credentials:"include",
-      headers:{"Content-Type":"application/json"},
+      method:"POST",
+      headers:{"Content-Type":"application/json","Authorization":"Bearer "+document.getElementById("tradeSyncKey").value},
       body:JSON.stringify(payload)
     });
     const result=await response.json().catch(()=>({}));
@@ -106,7 +108,7 @@ async function syncTradeJournal() {
     status.textContent="同期成功：非公開GitHubに"+result.total+"件を保存しました（今回送信 "+result.received+"件）。";
     return true;
   } catch(error) {
-    status.textContent="同期できませんでした。ブラウザでCloudflare Accessにログイン済みか確認し、再度CSVを読み込んでください。詳細："+(error.message||"通信エラー");
+    status.textContent="同期できませんでした。同期キーが正しいか確認して再度CSVを読み込んでください。詳細："+(error.message||"通信エラー");
     return false;
   }
 }
