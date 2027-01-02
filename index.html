@@ -37,6 +37,7 @@ header{background:linear-gradient(120deg,#13233a,#244e78);color:#fff;padding:30p
     <p class="muted tiny">楽天証券の「取引履歴（国内株式）」で種別を「現物」にし、可能なら期間を「すべて」にしてCSV保存してください。初回は過去の買付履歴も含めると、売却損益をより正確に計算できます。</p>
     <label>同期キー（Cloudflareに登録したSYNC_API_KEY）<input id="tradeSyncKey" type="password" autocomplete="off" placeholder="同期キーを入力"></label>
     <p class="muted tiny">同期キーはこの画面に保存されません。CSVを取り込むたびに入力してください。</p>
+    <button type="button" class="secondary-btn" onclick="testTradeSync()">取引データを送らずに接続テスト</button>
     <div class="button-row">
       <label class="import-btn">楽天証券CSVを読み込む<input id="rakutenCsvImport" type="file" accept=".csv,text/csv" onchange="importRakutenCsv(event)"></label>
       <span class="muted tiny">対応：国内株式・現物／Shift-JIS・CP932</span>
@@ -89,6 +90,27 @@ function journalText(id) { return document.getElementById(id).value.trim(); }
 function journalSetMessage(message) { const el=document.getElementById("journalMessage"); if(el) el.textContent=message; }
 function csvSetMessage(message) { document.getElementById("csvImportMessage").textContent=message; }
 const TRADE_SYNC_ENDPOINT = "https://ai-stock-signal-private-sync.nnishioka25.workers.dev";
+async function testTradeSync() {
+  const status=document.getElementById("tradeSyncMessage");
+  const key=document.getElementById("tradeSyncKey").value;
+  if(!key) {
+    status.textContent="接続テストには同期キーを入力してください。";
+    return;
+  }
+  status.textContent="取引データを送らずに接続テスト中です…";
+  try {
+    const response=await fetch(TRADE_SYNC_ENDPOINT,{
+      method:"POST",
+      headers:{"Content-Type":"application/json","Authorization":"Bearer "+key},
+      body:JSON.stringify({format:"AI Stock Signal trade journal",version:2,records:[]})
+    });
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok||!result.ok) throw new Error(result.error||("HTTP "+response.status));
+    status.textContent="接続成功：認証・非公開GitHubの読み書きを確認しました。取引データ送信は0件です。保存済み記録："+result.total+"件。";
+  } catch(error) {
+    status.textContent="接続テスト失敗："+(error.message||"通信エラー")+"。同期キー・Cloudflare Secret・Worker設定を確認してください。";
+  }
+}
 async function syncTradeJournal() {
   const status=document.getElementById("tradeSyncMessage");
   if(!TRADE_SYNC_ENDPOINT) {
