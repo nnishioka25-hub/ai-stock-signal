@@ -1,0 +1,9 @@
+name = "ai-stock-signal-private-sync"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+GITHUB_OWNER = "nnishioka25-hub"
+GITHUB_REPO = "ai-stock-signal-private"
+GITHUB_BRANCH = "main"
+ALLOWED_ORIGIN = "https://nnishioka25-hub.github.io"
