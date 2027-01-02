@@ -82,6 +82,8 @@ def _call_one(client: Any, model_id: str, role: str, stock: dict[str, Any]) -> d
     payload, digest = make_shared_payload(stock)
     prompt = (
         f"{ROLE_PROMPTS[role]}\n\n"
+        f"過去の実売買フィードバック（集計値のみ）: {settings.trade_feedback_context}\n"
+        "この実績は補助情報です。サンプル数が少ない場合は選定基準を変更せず、個別銘柄の評価は現在の市場データを優先してください。\n\n"
         "対象銘柄のデータを評価してください。データにない事実・ニュース・価格を作らないでください。"
         "ニュースがない場合は、ニュースを根拠にした評価を行わないでください。"
         "予測を保証表現にせず、最終判断は利用者が行う前提で、判定と根拠をJSONで返してください。"
