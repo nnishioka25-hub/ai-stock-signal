@@ -37,6 +37,11 @@ header{background:linear-gradient(120deg,#13233a,#244e78);color:#fff;padding:30p
     <p class="muted tiny">楽天証券の「取引履歴（国内株式）」で種別を「現物」にし、可能なら期間を「すべて」にしてCSV保存してください。初回は過去の買付履歴も含めると、売却損益をより正確に計算できます。</p>
     <label>同期キー（Cloudflareに登録したSYNC_API_KEY）<input id="tradeSyncKey" type="password" autocomplete="off" placeholder="同期キーを入力"></label>
     <p class="muted tiny">同期キーはこの画面に保存されません。CSVを取り込むたびに入力してください。</p>
+    <div class="button-row">
+      <button type="button" class="secondary-btn" onclick="loadPrivateTradeJournal()">非公開GitHubから取引記録を読み込む</button>
+      <button type="button" class="secondary-btn" onclick="testTradeSync()">取引データを送らずに接続テスト</button>
+    </div>
+    <p class="muted tiny">別の端末では同じ同期キーを入力して読み込めます。読み込み操作はGitHubの記録を変更しません。</p>
     <button type="button" class="secondary-btn" onclick="testTradeSync()">取引データを送らずに接続テスト</button>
     <div class="button-row">
       <label class="import-btn">楽天証券CSVを読み込む<input id="rakutenCsvImport" type="file" accept=".csv,text/csv" onchange="importRakutenCsv(event)"></label>
@@ -109,6 +114,38 @@ async function testTradeSync() {
     status.textContent="接続成功：同期キー認証と非公開GitHubの読み取りを確認しました。取引データ送信・ファイル変更は0件です。保存済み記録："+result.total+"件。書き込みテストは未実施です。";
   } catch(error) {
     status.textContent="接続テスト失敗："+(error.message||"通信エラー")+"。同期キー・Cloudflare Secret・Worker設定を確認してください。";
+  }
+}
+async function loadPrivateTradeJournal() {
+  const status=document.getElementById("tradeSyncMessage");
+  const key=document.getElementById("tradeSyncKey").value.trim();
+  if(!key) {
+    status.textContent="読み込みにはCloudflareに登録した同期キーを入力してください。";
+    return;
+  }
+  status.textContent="非公開GitHubから取引記録を読み込んでいます…";
+  try {
+    const response=await fetch(TRADE_SYNC_ENDPOINT,{
+      method:"POST",
+      headers:{"Content-Type":"application/json","Authorization":"Bearer "+key},
+      body:JSON.stringify({format:"AI Stock Signal trade journal",action:"read"})
+    });
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok||!result.ok) throw new Error(result.error||("HTTP "+response.status));
+    if(!Array.isArray(result.records)) throw new Error("GitHubからの取引記録データ形式が正しくありません。");
+    if(result.records.some(x=>!x||typeof x.id!=="string"||typeof x.code!=="string")) {
+      throw new Error("GitHubの取引記録に不正なデータがあります。");
+    }
+
+    // Keep browser-only records; for matching IDs the private GitHub copy is authoritative.
+    const merged=new Map(journalLoad().map(x=>[x.id,x]));
+    result.records.forEach(x=>merged.set(x.id,x));
+    const records=Array.from(merged.values());
+    if(!journalStore(records)) throw new Error("ブラウザへの保存に失敗しました。空き容量を確認してください。");
+    renderJournal();
+    status.textContent="読み込み成功：非公開GitHubから"+result.total+"件を取得しました。画面には合計"+records.length+"件を表示しています。同じIDの記録はGitHub側を優先しました。";
+  } catch(error) {
+    status.textContent="読み込み失敗："+(error&&error.message?error.message:"通信エラー");
   }
 }
 async function syncTradeJournal() {

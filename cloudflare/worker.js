@@ -74,11 +74,15 @@ export default {
     let body;
     try { body = await request.json(); }
     catch { return json({ error: "Invalid JSON" }, 400, origin); }
-    if (!body || body.format !== "AI Stock Signal trade journal" || !Array.isArray(body.records) || body.records.length > 5000) {
-      return json({ error: "Invalid journal format" }, 400, origin);
+    const action = body && body.action ? body.action : "sync";
+    if (!body || body.format !== "AI Stock Signal trade journal" ||
+        !["sync", "read"].includes(action) ||
+        (action === "sync" && (!Array.isArray(body.records) || body.records.length > 5000)) ||
+        (action === "read" && body.records !== undefined)) {
+      return json({ error: "Invalid journal request" }, 400, origin);
     }
 
-    const incoming = body.records.map(cleanRecord);
+    const incoming = action === "read" ? [] : body.records.map(cleanRecord);
     if (incoming.some(x => !x)) return json({ error: "Invalid trade record" }, 400, origin);
 
     const owner = String(env.GITHUB_OWNER || "").trim();
@@ -116,6 +120,16 @@ export default {
       const currentText = new TextDecoder().decode(bytes);
       const current = JSON.parse(currentText);
       if (!current || !Array.isArray(current.records)) throw new Error("Private journal format is invalid");
+
+      if (action === "read") {
+        const records = current.records.map(cleanRecord).filter(Boolean);
+        return json({
+          ok: true,
+          action: "read",
+          total: records.length,
+          records
+        }, 200, origin);
+      }
 
       const merged = new Map(current.records.filter(x => x && typeof x.id === "string").map(x => [x.id, x]));
       for (const item of incoming) merged.set(item.id, { ...(merged.get(item.id) || {}), ...item });
