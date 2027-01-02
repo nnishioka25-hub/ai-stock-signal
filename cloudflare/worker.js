@@ -91,7 +91,7 @@ export default {
         records: Array.from(merged.values())
       };
       const content = JSON.stringify(result, null, 2) + "\n";
-      const encoded = btoa(String.fromCharCode(...new TextEncoder().encode(content)));
+      const bytesOut = new TextEncoder().encode(content);\n      let binaryOut = "";\n      for (let i = 0; i < bytesOut.length; i += 0x8000) {\n        binaryOut += String.fromCharCode(...bytesOut.subarray(i, i + 0x8000));\n      }\n      const encoded = btoa(binaryOut);
       const writeResponse = await fetch(api, {
         method: "PUT",
         headers,
