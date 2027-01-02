@@ -81,11 +81,14 @@ export default {
     const incoming = body.records.map(cleanRecord);
     if (incoming.some(x => !x)) return json({ error: "Invalid trade record" }, 400, origin);
 
-    if (!env.GITHUB_OWNER || !env.GITHUB_REPO || !env.GITHUB_BRANCH || !env.GITHUB_TOKEN) {
+    const owner = String(env.GITHUB_OWNER || "").trim();
+    const repository = String(env.GITHUB_REPO || "").trim();
+    const branch = String(env.GITHUB_BRANCH || "main").trim();
+    if (!owner || !repository || !branch || !env.GITHUB_TOKEN) {
       return json({ error: "Worker GitHub settings are incomplete. Check GITHUB_OWNER, GITHUB_REPO, GITHUB_BRANCH and GITHUB_TOKEN." }, 503, origin);
     }
 
-    const repoApi = "https://api.github.com/repos/" + env.GITHUB_OWNER + "/" + env.GITHUB_REPO;
+    const repoApi = "https://api.github.com/repos/" + owner + "/" + repository;
     const api = repoApi + "/contents/trade-journal.json";
     const headers = {
       "Authorization": "Bearer " + env.GITHUB_TOKEN,
@@ -102,7 +105,7 @@ export default {
         throw new Error("GitHub repository lookup failed (" + repoResponse.status + "): " + detail.slice(0, 240));
       }
 
-      const currentResponse = await fetch(api + "?ref=" + encodeURIComponent(env.GITHUB_BRANCH), { headers });
+      const currentResponse = await fetch(api + "?ref=" + encodeURIComponent(branch), { headers });
       if (!currentResponse.ok) {
         const detail = await currentResponse.text();
         throw new Error("GitHub trade-journal.json read failed (" + currentResponse.status + "): " + detail.slice(0, 240));
@@ -143,7 +146,7 @@ export default {
           message: "Sync private trade journal from AI Stock Signal",
           content: encoded,
           sha: currentFile.sha,
-          branch: env.GITHUB_BRANCH || "main"
+          branch
         })
       });
       if (!writeResponse.ok) {
