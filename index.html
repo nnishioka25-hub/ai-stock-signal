@@ -40,6 +40,7 @@ header{background:linear-gradient(120deg,#13233a,#244e78);color:#fff;padding:30p
       <span class="muted tiny">対応：国内株式・現物／Shift-JIS・CP932</span>
     </div>
     <p class="muted tiny" id="csvImportMessage" role="status" aria-live="polite"></p>
+  <p class="muted tiny" id="tradeSyncMessage" role="status" aria-live="polite">非公開GitHubへの自動同期：接続設定待ち</p>
   </div>
   <details class="detail-panel">
     <summary>手動で記録を追加・編集</summary>
@@ -85,6 +86,30 @@ function journalStore(rows) {
 function journalText(id) { return document.getElementById(id).value.trim(); }
 function journalSetMessage(message) { const el=document.getElementById("journalMessage"); if(el) el.textContent=message; }
 function csvSetMessage(message) { document.getElementById("csvImportMessage").textContent=message; }
+const TRADE_SYNC_ENDPOINT = ""; // Set to the deployed Cloudflare Worker URL during one-time setup.
+async function syncTradeJournal() {
+  const status=document.getElementById("tradeSyncMessage");
+  if(!TRADE_SYNC_ENDPOINT) {
+    status.textContent="非公開GitHubへの自動同期：未設定（Cloudflare Workerの初期設定後に自動同期されます）。記録はこのブラウザに保存済みです。";
+    return false;
+  }
+  status.textContent="非公開GitHubへ安全に同期しています…";
+  try {
+    const payload={format:"AI Stock Signal trade journal",version:2,records:journalLoad()};
+    const response=await fetch(TRADE_SYNC_ENDPOINT,{
+      method:"POST",credentials:"include",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify(payload)
+    });
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok||!result.ok) throw new Error(result.error||("HTTP "+response.status));
+    status.textContent="同期成功：非公開GitHubに"+result.total+"件を保存しました（今回送信 "+result.received+"件）。";
+    return true;
+  } catch(error) {
+    status.textContent="同期できませんでした。ブラウザでCloudflare Accessにログイン済みか確認し、再度CSVを読み込んでください。詳細："+(error.message||"通信エラー");
+    return false;
+  }
+}
 function journalProfit(item) {
   const entry = Number(item.entryPrice), exit = Number(item.exitPrice), shares = Number(item.shares), fees = Number(item.fees || 0);
   if (item.status !== "決済済み" || !(entry > 0) || !(exit > 0) || !(shares > 0)) return null;
@@ -246,6 +271,7 @@ function importRakutenCsv(event) {
       });
       if(!journalStore(all))return;
       renderJournal();
+      await syncTradeJournal();
       const after=all.filter(x=>x.source==="rakuten_csv").length,newCount=after-existingCsvCount;
       csvSetMessage("読み込み完了：CSV内 "+incoming.length+"件（現物明細）。新規追加 "+newCount+"件、既存と重複 "+(incoming.length-newCount)+"件。対象外 "+skipped+"行。取込済み明細は合計 "+after+"件です。");
     }catch(error){csvSetMessage("取り込みできませんでした："+(error&&error.message?error.message:"CSV形式を確認してください"));}
