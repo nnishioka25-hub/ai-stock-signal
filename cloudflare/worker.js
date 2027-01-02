@@ -1,6 +1,6 @@
 /**
  * AI Stock Signal private trade-journal relay.
- * Protect this Worker with Cloudflare Access (GitHub/email allow-list).
+ * Require the separate SYNC_API_KEY; keep GitHub credentials in Worker secrets.
  * Never expose GITHUB_TOKEN to the browser.
  */
 const ALLOWED_FIELDS = [
