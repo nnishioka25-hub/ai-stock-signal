@@ -106,7 +106,7 @@ async function testTradeSync() {
     });
     const result=await response.json().catch(()=>({}));
     if(!response.ok||!result.ok) throw new Error(result.error||("HTTP "+response.status));
-    status.textContent="接続成功：認証・非公開GitHubの読み書きを確認しました。取引データ送信は0件です。保存済み記録："+result.total+"件。";
+    status.textContent="接続成功：同期キー認証と非公開GitHubの読み取りを確認しました。取引データ送信・ファイル変更は0件です。保存済み記録："+result.total+"件。書き込みテストは未実施です。";
   } catch(error) {
     status.textContent="接続テスト失敗："+(error.message||"通信エラー")+"。同期キー・Cloudflare Secret・Worker設定を確認してください。";
   }
